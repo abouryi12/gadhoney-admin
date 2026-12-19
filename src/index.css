@@ -1,0 +1,157 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    font-family: "Inter", "IBM Plex Sans Arabic", system-ui, sans-serif;
+    background-color: #fbf1d9;
+    color: #1f4d2b;
+    font-size: 15px;
+    font-weight: 500;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+}
+
+@layer base {
+  h1,
+  h2,
+  h3,
+  h4 {
+    letter-spacing: 0;
+  }
+}
+
+.admin-card {
+  background-color: #fffdf7;
+  border: 1px solid #d2b776;
+  border-radius: 1rem;
+  box-shadow: 0 3px 16px rgba(31, 77, 43, 0.08);
+}
+
+/* A readable data-dense interface: bigger small copy, stronger contrast and spacing. */
+.admin-readable .text-xs {
+  font-size: 0.8125rem;
+  line-height: 1.55;
+}
+
+.admin-readable .text-sm {
+  font-size: 0.9375rem;
+  line-height: 1.55;
+}
+
+.admin-readable .text-base {
+  font-size: 1.0625rem;
+  line-height: 1.5;
+}
+
+.admin-readable .text-lg {
+  line-height: 1.45;
+}
+
+.admin-readable table {
+  font-size: 0.875rem;
+}
+
+.admin-readable th {
+  color: #1f4d2b;
+  font-weight: 800;
+}
+
+.admin-readable td {
+  font-weight: 550;
+}
+
+.admin-readable [class*="text-[#6B1B2A]"] {
+  color: #6b1b2a;
+  font-weight: 650;
+}
+
+.admin-readable [class*="tabular-nums"] {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+
+/* Product editor: clear field hierarchy and comfortable text for long product data. */
+.product-modal {
+  font-size: 15px;
+}
+
+.product-modal h2 {
+  font-size: 1.25rem;
+  line-height: 1.45;
+  font-weight: 800;
+}
+
+.product-modal form {
+  gap: 1.25rem;
+}
+
+.product-modal label {
+  font-size: 0.875rem !important;
+  line-height: 1.45;
+  font-weight: 800 !important;
+  margin-bottom: 0.4rem !important;
+}
+
+.product-modal input:not([type="file"]),
+.product-modal select,
+.product-modal textarea {
+  min-height: 44px;
+  border-color: #d2b776 !important;
+  color: #1f4d2b;
+  font-size: 0.9375rem !important;
+  font-weight: 550;
+  line-height: 1.55;
+}
+
+.product-modal textarea {
+  min-height: 88px;
+  resize: vertical;
+}
+
+.product-modal input:focus,
+.product-modal select:focus,
+.product-modal textarea:focus {
+  border-color: #1f4d2b !important;
+  box-shadow: 0 0 0 3px rgba(31, 77, 43, 0.12);
+}
+
+.product-modal button,
+.product-modal [role="button"] {
+  font-size: 0.875rem;
+  font-weight: 750;
+}
+
+.product-modal .grid {
+  row-gap: 1rem;
+}
+
+.order-status-options {
+  transform-origin: top right;
+  animation: statusMenuIn 150ms ease-out both;
+}
+
+@keyframes statusMenuIn {
+  from {
+    opacity: 0;
+    transform: translateY(-5px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (max-width: 640px) {
+  .admin-readable .text-xs {
+    font-size: 0.75rem;
+  }
+
+  .admin-readable .text-sm {
+    font-size: 0.875rem;
+  }
+}

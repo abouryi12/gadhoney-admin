@@ -1,0 +1,2061 @@
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  ArrowLeft,
+  BarChart3,
+  Boxes,
+  Download,
+  Edit3,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  LayoutDashboard,
+  Lock,
+  LogOut,
+  Menu,
+  MessageCircle,
+  Package,
+  Plus,
+  Save,
+  Search,
+  Settings,
+  ShoppingBag,
+  Sprout,
+  Trash2,
+  TrendingUp,
+  Users,
+  X,
+} from "lucide-react";
+import {
+  DashboardStore,
+  HarvestBatch,
+  Order,
+  OrderStatus,
+  Product,
+} from "./types";
+import ProductModal, { resolveAdminImageUrl } from "./components/ProductModal";
+import OrderDetailModal from "./components/OrderDetailModal";
+import AnalyticsSection from "./components/AnalyticsSection";
+
+type NavSection =
+  | "overview"
+  | "analytics"
+  | "orders"
+  | "inventory"
+  | "products"
+  | "customers"
+  | "harvest"
+  | "reports"
+  | "settings";
+
+const CURRENT_HOST = typeof window !== "undefined" ? window.location.hostname : "localhost";
+const API_BASE = (
+  import.meta.env.VITE_API_BASE || `http://${CURRENT_HOST}:4000/api`
+).replace(/\/+$/, "");
+const STOREFRONT_URL =
+  import.meta.env.VITE_STOREFRONT_URL || `http://${CURRENT_HOST}:5173/`;
+
+const ORDER_STATUSES: OrderStatus[] = [
+  "قيد التجهيز",
+  "تم التأكيد",
+  "تم الشحن",
+  "تم التسليم",
+  "مرتجع",
+  "ملغي",
+];
+
+const ORDER_STATUS_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
+  "قيد التجهيز": ["تم التأكيد", "تم الشحن", "ملغي"],
+  "تم التأكيد": ["قيد التجهيز", "تم الشحن", "ملغي"],
+  "تم الشحن": ["تم التسليم", "مرتجع", "ملغي"],
+  "تم التسليم": ["مرتجع"],
+  "مرتجع": ["قيد التجهيز"],
+  "ملغي": ["قيد التجهيز"],
+};
+
+function getInitials(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "ع";
+  if (parts.length === 1) return parts[0].slice(0, 2);
+  return `${parts[0][0]} ${parts[1][0]}`;
+}
+
+function formatArabicDate(d: Date) {
+  return d.toLocaleDateString("ar-EG", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+}
+
+function formatRelativeTime(iso: string) {
+  const diffMin = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000));
+  if (diffMin < 1) return "الآن";
+  if (diffMin < 60) return `منذ ${diffMin} دقيقة`;
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours < 24) return `منذ ${diffHours} ساعة`;
+  const diffDays = Math.floor(diffHours / 24);
+  return `منذ ${diffDays} يوم`;
+}
+
+function statusPillClasses(status: OrderStatus) {
+  switch (status) {
+    case "تم التسليم":
+    case "تم التأكيد":
+      return {
+        pill: "bg-[#EEF5F0] text-[#1F4D2B] border-[#1F4D2B]/20",
+        dot: "bg-[#1F4D2B]",
+      };
+    case "تم الشحن":
+      return {
+        pill: "bg-[#FBF1D9] text-[#B87A14] border-[#E8A317]/50",
+        dot: "bg-[#E8A317]",
+      };
+    case "مرتجع":
+    case "ملغي":
+      return {
+        pill: "bg-[#FDF0F2] text-[#6B1B2A] border-[#6B1B2A]/25",
+        dot: "bg-[#6B1B2A]",
+      };
+    default:
+      return {
+        pill: "bg-[#F8F3E6] text-[#6B1B2A] border-[#E6D5AD]",
+        dot: "bg-[#B87A14]",
+      };
+  }
+}
+
+export default function App() {
+  const [authToken, setAuthToken] = useState<string>(
+    () => sessionStorage.getItem("gadAdminToken") || ""
+  );
+  const [adminUser, setAdminUser] = useState<string>(
+    () => sessionStorage.getItem("gadAdminUser") || ""
+  );
+  const [loginUsername, setLoginUsername] = useState("admin");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [loginError, setLoginError] = useState("");
+  const [loginSubmitting, setLoginSubmitting] = useState(false);
+
+  const [section, setSection] = useState<NavSection>("overview");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [data, setData] = useState<DashboardStore>({
+    products: [],
+    orders: [],
+    harvests: [],
+    activities: [],
+  });
+  const [loading, setLoading] = useState(true);
+  const [apiConnected, setApiConnected] = useState(true);
+  const [lastSyncedAt, setLastSyncedAt] = useState<Date>(new Date());
+
+  // Modals
+  const [productModalOpen, setProductModalOpen] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+
+  // Filters
+  const [orderSearch, setOrderSearch] = useState("");
+  const [orderStatusFilter, setOrderStatusFilter] = useState<string>("الكل");
+  const [openOrderStatusMenu, setOpenOrderStatusMenu] = useState<{
+    id: string;
+    top: number;
+    right: number;
+  } | null>(null);
+  const [productSearch, setProductSearch] = useState("");
+  const [inventoryFilter, setInventoryFilter] = useState<"all" | "low">("all");
+
+  // Contact settings state
+  const [settingsForm, setSettingsForm] = useState({
+    whatsappNumber: "",
+    facebookUrl: "https://www.facebook.com/share/1A68JDmeHz/",
+  });
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [settingsMessage, setSettingsMessage] = useState<{
+    type: "ok" | "err";
+    text: string;
+  } | null>(null);
+
+  // Harvest form state
+  const [harvestFormOpen, setHarvestFormOpen] = useState(false);
+  const [newHarvest, setNewHarvest] = useState({
+    batchCode: "",
+    apiaryName: "منحل عسل جاد الرئيسي",
+    honeyType: "عسل زهور طبيعي خام",
+    quantityKg: "40",
+    status: "متاح في المخزن",
+  });
+
+  const handleLogout = () => {
+    sessionStorage.removeItem("gadAdminToken");
+    sessionStorage.removeItem("gadAdminUser");
+    setAuthToken("");
+    setAdminUser("");
+  };
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError("");
+    setLoginSubmitting(true);
+    try {
+      const res = await fetch(`${API_BASE}/admin/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: loginUsername.trim(),
+          password: loginPassword,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.token) {
+        setLoginError("بيانات الدخول غير صحيحة أو تعذر الاتصال بالخادم.");
+        return;
+      }
+      sessionStorage.setItem("gadAdminToken", json.token);
+      sessionStorage.setItem("gadAdminUser", json.username || loginUsername.trim());
+      setAuthToken(json.token);
+      setAdminUser(json.username || loginUsername.trim());
+      setLoginPassword("");
+    } catch {
+      setLoginError("تعذر الاتصال بالخادم. تأكد من تشغيل server.mjs.");
+    } finally {
+      setLoginSubmitting(false);
+    }
+  };
+
+  const authHeaders = (extra?: Record<string, string>) => ({
+    ...(extra || {}),
+    Authorization: `Bearer ${authToken}`,
+  });
+
+  const fetchDashboard = async (silent = false) => {
+    if (!authToken) return;
+    if (!silent) setLoading(true);
+    try {
+      const res = await fetch(`${API_BASE}/dashboard`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (res.status === 401) {
+        handleLogout();
+        return;
+      }
+      if (!res.ok) throw new Error("API error");
+      const json: DashboardStore = await res.json();
+      setData(json);
+      if (json.settings && !settingsLoaded) {
+        setSettingsForm({
+          whatsappNumber: json.settings.whatsappNumber || "",
+          facebookUrl:
+            json.settings.facebookUrl ||
+            "https://www.facebook.com/share/1A68JDmeHz/",
+        });
+        setSettingsLoaded(true);
+      }
+      setApiConnected(true);
+      setLastSyncedAt(new Date());
+    } catch {
+      setApiConnected(false);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!authToken) return;
+    fetchDashboard();
+    const interval = setInterval(() => fetchDashboard(true), 5000);
+    return () => clearInterval(interval);
+  }, [authToken]);
+
+  // Real COD Metrics calculations (strict separation: Delivered Revenue vs Pipeline COD)
+  const pendingOrdersCount = useMemo(
+    () =>
+      data.orders.filter(
+        (o) => o.status === "قيد التجهيز" || o.status === "تم التأكيد"
+      ).length,
+    [data.orders]
+  );
+
+  const lowStockCount = useMemo(
+    () =>
+      data.products.filter(
+        (p) => p.stock === 0 || p.stock / Math.max(1, p.maxStock) <= 0.25
+      ).length,
+    [data.products]
+  );
+
+  const deliveredOrders = useMemo(
+    () => data.orders.filter((o) => o.status === "تم التسليم"),
+    [data.orders]
+  );
+
+  const realizedRevenue = useMemo(
+    () => deliveredOrders.reduce((acc, o) => acc + (o.totalEgp || 0), 0),
+    [deliveredOrders]
+  );
+
+  const pipelineValue = useMemo(
+    () =>
+      data.orders
+        .filter((o) =>
+          ["قيد التجهيز", "تم التأكيد", "تم الشحن"].includes(o.status)
+        )
+        .reduce((acc, o) => acc + (o.totalEgp || 0), 0),
+    [data.orders]
+  );
+
+  const avgOrderValue = useMemo(() => {
+    if (deliveredOrders.length === 0) return 0;
+    return Math.round(realizedRevenue / deliveredOrders.length);
+  }, [deliveredOrders, realizedRevenue]);
+
+  const deliverySuccessRate = useMemo(() => {
+    const completed = data.orders.filter((o) =>
+      ["تم التسليم", "ملغي", "مرتجع"].includes(o.status)
+    ).length;
+    if (completed === 0) return 0;
+    return Math.round((deliveredOrders.length / completed) * 1000) / 10;
+  }, [data.orders, deliveredOrders.length]);
+
+  // Real 7-day bar chart data directly from stored orders (no hardcoded mock data)
+  const chartDays = useMemo(() => {
+    const days: {
+      dateKey: string;
+      day: number;
+      deliveredValue: number;
+      submittedCount: number;
+      isToday: boolean;
+    }[] = [];
+
+    for (let i = 6; i >= 0; i--) {
+      const dt = new Date(Date.now() - i * 86400 * 1000);
+      const dateKey = dt.toISOString().slice(0, 10);
+      const dayOrders = data.orders.filter(
+        (o) => (o.createdAt || "").slice(0, 10) === dateKey
+      );
+      const deliveredValue = dayOrders
+        .filter((o) => o.status === "تم التسليم")
+        .reduce((sum, o) => sum + (o.totalEgp || 0), 0);
+
+      days.push({
+        dateKey,
+        day: dt.getDate(),
+        deliveredValue,
+        submittedCount: dayOrders.length,
+        isToday: i === 0,
+      });
+    }
+
+    const maxVal = Math.max(...days.map((d) => d.deliveredValue), 1);
+    return days.map((d) => ({
+      ...d,
+      pct: d.deliveredValue > 0 ? Math.max(12, Math.round((d.deliveredValue / maxVal) * 100)) : 4,
+    }));
+  }, [data.orders]);
+
+  // Customers derived from orders
+  const customers = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        key: string;
+        fullName: string;
+        whatsapp: string;
+        altPhone?: string;
+        governorate: string;
+        address: string;
+        ordersCount: number;
+        totalSpent: number;
+      }
+    >();
+    for (const o of data.orders) {
+      const key = o.whatsapp || o.fullName;
+      const existing = map.get(key);
+      if (existing) {
+        existing.ordersCount += 1;
+        if (o.status === "تم التسليم") {
+          existing.totalSpent += o.totalEgp;
+        }
+      } else {
+        map.set(key, {
+          key,
+          fullName: o.fullName,
+          whatsapp: o.whatsapp,
+          altPhone: o.altPhone,
+          governorate: o.governorate,
+          address: o.address,
+          ordersCount: 1,
+          totalSpent: o.status === "تم التسليم" ? o.totalEgp : 0,
+        });
+      }
+    }
+    return Array.from(map.values());
+  }, [data.orders]);
+
+  // CRUD handlers
+  const handleSaveProduct = async (
+    payload: Omit<Product, "id"> & { id?: string }
+  ) => {
+    const res = payload.id
+      ? await fetch(`${API_BASE}/products/${payload.id}`, {
+          method: "PUT",
+          headers: authHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify(payload),
+        })
+      : await fetch(`${API_BASE}/products`, {
+          method: "POST",
+          headers: authHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify(payload),
+        });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || "تعذر حفظ المنتج");
+    }
+    await fetchDashboard(true);
+  };
+
+  const handleToggleProductActive = async (product: Product) => {
+    const res = await fetch(`${API_BASE}/products/${product.id}`, {
+      method: "PATCH",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ active: product.active === false }),
+    });
+    if (res.ok) {
+      await fetchDashboard(true);
+    }
+  };
+
+  const handleDeleteProduct = async (product: Product) => {
+    if (!confirm(`هل أنت متأكد من حذف «${product.titleAr}» من المتجر؟`)) return;
+    await fetch(`${API_BASE}/products/${product.id}`, {
+      method: "DELETE",
+      headers: authHeaders(),
+    });
+    await fetchDashboard(true);
+  };
+
+  const handleUpdateStock = async (product: Product, newStock: number) => {
+    await fetch(`${API_BASE}/products/${product.id}`, {
+      method: "PATCH",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ stock: Math.max(0, newStock) }),
+    });
+    await fetchDashboard(true);
+  };
+
+  const handleUpdateOrderStatus = async (
+    orderId: string,
+    status: OrderStatus,
+    note?: string
+  ) => {
+    const res = await fetch(`${API_BASE}/orders/${orderId}`, {
+      method: "PATCH",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ status, ...(note ? { note } : {}) }),
+    });
+    if (res.ok) {
+      const updatedOrder: Order = await res.json();
+      if (selectedOrder && selectedOrder.id === orderId) {
+        setSelectedOrder(updatedOrder);
+      }
+    }
+    await fetchDashboard(true);
+  };
+
+  const handleDeleteOrder = async (orderId: string) => {
+    await fetch(`${API_BASE}/orders/${orderId}`, {
+      method: "DELETE",
+      headers: authHeaders(),
+    });
+    await fetchDashboard(true);
+  };
+
+  const handleAddHarvest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await fetch(`${API_BASE}/harvests`, {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        ...newHarvest,
+        quantityKg: Number(newHarvest.quantityKg) || 25,
+      }),
+    });
+    setHarvestFormOpen(false);
+    setNewHarvest({
+      batchCode: "",
+      apiaryName: "منحل عسل جاد الرئيسي",
+      honeyType: "عسل زهور طبيعي خام",
+      quantityKg: "40",
+      status: "متاح في المخزن",
+    });
+    await fetchDashboard(true);
+  };
+
+  const handleDeleteHarvest = async (id: string) => {
+    await fetch(`${API_BASE}/harvests/${id}`, {
+      method: "DELETE",
+      headers: authHeaders(),
+    });
+    await fetchDashboard(true);
+  };
+
+  const handleSaveSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSettingsMessage(null);
+    setSavingSettings(true);
+    try {
+      const res = await fetch(`${API_BASE}/settings`, {
+        method: "PUT",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          whatsappNumber: settingsForm.whatsappNumber.trim(),
+          facebookUrl: settingsForm.facebookUrl.trim(),
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setSettingsMessage({
+          type: "err",
+          text: json.error || "تعذر حفظ إعدادات التواصل",
+        });
+        return;
+      }
+      setSettingsForm({
+        whatsappNumber: json.whatsappNumber || "",
+        facebookUrl:
+          json.facebookUrl || "https://www.facebook.com/share/1A68JDmeHz/",
+      });
+      setSettingsMessage({
+        type: "ok",
+        text: "تم حفظ إعدادات الواتساب وفيسبوك ماسنجر وتحديثها في المتجر.",
+      });
+      await fetchDashboard(true);
+    } catch {
+      setSettingsMessage({
+        type: "err",
+        text: "تعذر الاتصال بالسيرفر لحفظ الإعدادات.",
+      });
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const handleExportCsv = () => {
+    const header = [
+      "رقم الطلب",
+      "العميل",
+      "الواتساب",
+      "المحافظة",
+      "العنوان",
+      "الإجمالي (ج.م)",
+      "الحالة",
+      "التاريخ",
+    ];
+    const rows = data.orders.map((o) => [
+      o.orderNumber,
+      o.fullName,
+      o.whatsapp,
+      o.governorate,
+      `"${(o.address || "").replace(/"/g, '""')}"`,
+      o.totalEgp,
+      o.status,
+      new Date(o.createdAt).toLocaleString("ar-EG"),
+    ]);
+    const csv =
+      "\uFEFF" + [header.join(","), ...rows.map((r) => r.join(","))].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `gad-honey-orders-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const filteredOrders = useMemo(() => {
+    return data.orders.filter((o) => {
+      const matchesStatus =
+        orderStatusFilter === "الكل" || o.status === orderStatusFilter;
+      const q = orderSearch.trim().toLowerCase();
+      const matchesQuery =
+        !q ||
+        o.orderNumber.toLowerCase().includes(q) ||
+        o.fullName.toLowerCase().includes(q) ||
+        o.whatsapp.includes(q) ||
+        o.governorate.toLowerCase().includes(q);
+      return matchesStatus && matchesQuery;
+    });
+  }, [data.orders, orderStatusFilter, orderSearch]);
+
+  const filteredProducts = useMemo(() => {
+    const q = productSearch.trim().toLowerCase();
+    return data.products.filter(
+      (p) =>
+        !q ||
+        p.titleAr.toLowerCase().includes(q) ||
+        p.titleEn.toLowerCase().includes(q)
+    );
+  }, [data.products, productSearch]);
+
+  const filteredInventory = useMemo(() => {
+    if (inventoryFilter === "all") return data.products;
+    return data.products.filter(
+      (p) => p.stock === 0 || p.stock / Math.max(1, p.maxStock) <= 0.25
+    );
+  }, [data.products, inventoryFilter]);
+
+  const navItems: {
+    id: NavSection;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    badge?: number;
+  }[] = [
+    { id: "overview", label: "نظرة عامة", icon: LayoutDashboard },
+    {
+      id: "analytics",
+      label: "التحليلات والآراء",
+      icon: TrendingUp,
+      badge: data.pendingFeedbackCount || 0,
+    },
+    { id: "orders", label: "الطلبات", icon: ShoppingBag, badge: pendingOrdersCount },
+    { id: "inventory", label: "المخزون", icon: Boxes, badge: lowStockCount },
+    { id: "products", label: "المنتجات", icon: Package },
+    { id: "customers", label: "العملاء", icon: Users },
+    { id: "harvest", label: "الحصاد", icon: Sprout },
+    { id: "reports", label: "التقارير", icon: BarChart3 },
+    { id: "settings", label: "إعدادات التواصل", icon: Settings },
+  ];
+
+  if (!authToken) {
+    return (
+      <div className="min-h-screen bg-[#FBF1D9] flex items-center justify-center p-4">
+        <div className="admin-card max-w-md w-full p-7 sm:p-8 space-y-6">
+          <div className="text-center space-y-2">
+            <img
+              src="/gad-honey-logo.png"
+              alt="Gad Honey"
+              className="h-16 w-auto mx-auto object-contain"
+            />
+            <h1 className="text-2xl font-bold text-[#1F4D2B]">
+              لوحة تحكم عسل جاد
+            </h1>
+            <p className="text-xs font-semibold text-[#6B1B2A]">
+              تسجيل الدخول لإدارة الطلبات والمنتجات والتحليلات
+            </p>
+          </div>
+
+          <form onSubmit={handleLogin} className="space-y-4">
+            <div>
+              <label className="block text-xs font-bold text-[#1F4D2B] mb-1.5">
+                اسم المستخدم
+              </label>
+              <input
+                type="text"
+                required
+                value={loginUsername}
+                onChange={(e) => setLoginUsername(e.target.value)}
+                dir="ltr"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#D9C08B] bg-white text-sm text-[#1F4D2B] focus:outline-none focus:border-[#1F4D2B]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#1F4D2B] mb-1.5">
+                كلمة المرور
+              </label>
+              <input
+                type="password"
+                required
+                value={loginPassword}
+                onChange={(e) => setLoginPassword(e.target.value)}
+                dir="ltr"
+                placeholder="••••••••"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#D9C08B] bg-white text-sm text-[#1F4D2B] focus:outline-none focus:border-[#1F4D2B]"
+              />
+            </div>
+
+            {loginError && (
+              <p className="text-xs font-bold text-[#6B1B2A] bg-[#FDF0F2] border border-[#6B1B2A]/25 rounded-xl px-3 py-2">
+                {loginError}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={loginSubmitting}
+              className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#1F4D2B] hover:bg-[#6B1B2A] text-[#FBF1D9] text-sm font-bold transition-colors"
+            >
+              <Lock className="w-4 h-4" />
+              <span>{loginSubmitting ? "جاري التحقق..." : "دخول للوحة التحكم"}</span>
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  const renderSidebarContent = () => (
+    <div className="space-y-4">
+      {/* Admin identity */}
+      <div className="rounded-2xl bg-[#2B1E16] text-[#FBF1D9] p-4 shadow-sm border border-[#E8A317]/40">
+        <p className="font-bold text-base">Dashboard</p>
+        <p className="text-xs text-[#E8A317] font-semibold mt-0.5 tracking-wider">GAD HONEY</p>
+      </div>
+
+      {/* High-Contrast Navigation Links Card */}
+      <nav className="bg-[#FFFDF7] border border-[#E6D5AD] rounded-2xl p-2.5 shadow-sm space-y-1">
+        {navItems.map((item) => {
+          const active = section === item.id;
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                setSection(item.id);
+                setMobileMenuOpen(false);
+              }}
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl transition-all text-start text-[15px] font-bold ${
+                active
+                  ? "bg-[#1F4D2B] text-[#FBF1D9] shadow-sm"
+                  : "text-[#1F4D2B] hover:bg-[#FBF1D9] hover:text-[#6B1B2A]"
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                <Icon
+                  className={`w-4 h-4 shrink-0 ${
+                    active ? "text-[#E8A317]" : "text-[#6B1B2A]"
+                  }`}
+                />
+                <span>{item.label}</span>
+              </span>
+              {item.badge !== undefined && item.badge > 0 && (
+                <span
+                  className={`text-xs font-bold px-2 py-0.5 rounded-full tabular-nums ${
+                    active
+                      ? "bg-[#E8A317] text-[#1F4D2B]"
+                      : "bg-[#6B1B2A] text-[#FBF1D9]"
+                  }`}
+                >
+                  {item.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+
+        <div className="pt-1 mt-1 border-t border-[#E6D5AD]/70">
+          <a
+            href={STOREFRONT_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-[15px] font-bold text-[#6B1B2A] hover:bg-[#FBF1D9] hover:text-[#1F4D2B] transition-colors"
+          >
+            <span className="flex items-center gap-2.5">
+              <ExternalLink className="w-4 h-4 shrink-0" />
+              <span>عرض المتجر</span>
+            </span>
+          </a>
+        </div>
+      </nav>
+    </div>
+  );
+
+  return (
+    <div className="admin-readable min-h-screen flex flex-col bg-[#FBF1D9] text-[#1F4D2B]">
+      {/* Top Header Bar */}
+      <header className="sticky top-0 z-40 bg-[#FBF1D9]/95 backdrop-blur-md border-b border-[#E6D5AD]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="lg:hidden w-9 h-9 rounded-lg border border-[#E6D5AD] bg-[#FFFDF7] flex items-center justify-center text-[#1F4D2B]"
+              aria-label="فتح القائمة"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+
+            <img
+              src="/gad-honey-logo.png"
+              alt="Gad Honey"
+              className="h-10 w-auto object-contain"
+            />
+            <div className="flex items-center">
+              <span className="font-bold text-lg tracking-wide text-[#1F4D2B]" dir="ltr">
+                GAD HONEY
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 sm:gap-5 text-sm font-bold">
+            {!apiConnected && (
+              <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#FDF0F2] text-[#6B1B2A] text-xs font-bold border border-[#6B1B2A]/30">
+                غير متصل بالـ API
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="تسجيل الخروج"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#D9C08B] bg-[#FFFDF7] hover:bg-[#6B1B2A] hover:text-white text-xs font-bold text-[#6B1B2A] transition-colors"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">خروج</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content Shell */}
+      <div className="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-7">
+        <div className="grid lg:grid-cols-[240px_minmax(0,1fr)] gap-7 items-start">
+          {/* Desktop Right Sidebar */}
+          <aside className="hidden lg:block sticky top-24">
+            {renderSidebarContent()}
+          </aside>
+
+          {/* Main Workspace */}
+          <main className="space-y-6 min-w-0">
+            {/* ==================== OVERVIEW ==================== */}
+            {section === "overview" && (
+              <>
+                {/* Title & Action Buttons */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <h1 className="text-2xl sm:text-3xl font-bold text-[#1F4D2B]">
+                      نظرة عامة
+                    </h1>
+                    <p className="text-sm font-semibold text-[#6B1B2A] mt-1">
+                      {formatArabicDate(new Date())} • آخر تحديث{" "}
+                      {lastSyncedAt.toLocaleTimeString("ar-EG", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={handleExportCsv}
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-[#D9C08B] bg-[#FFFDF7] hover:bg-[#F6E9C8] text-sm font-bold text-[#1F4D2B] transition-colors"
+                    >
+                      <Download className="w-4 h-4" />
+                      <span>تصدير</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingProduct(null);
+                        setProductModalOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#B87A14] hover:bg-[#6B1B2A] text-white text-sm font-bold transition-colors shadow-sm"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>إضافة منتج</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* 4 KPI Stat Cards (Realized Delivered Revenue vs COD Pipeline) */}
+                <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
+                  <div className="admin-card min-h-[142px] p-5 sm:p-6 flex flex-col justify-center">
+                    <p className="text-base sm:text-lg font-bold text-[#6B1B2A] leading-snug">
+                      الإيراد المحقَّق (المُسلَّم فقط)
+                    </p>
+                    <p className="text-3xl sm:text-4xl font-bold text-[#1F4D2B] mt-3 tabular-nums leading-none">
+                      {realizedRevenue.toLocaleString("en-US")}{" "}
+                      <span className="text-lg font-bold">ج.م</span>
+                    </p>
+                  </div>
+
+                  <div className="admin-card min-h-[142px] p-5 sm:p-6 flex flex-col justify-center">
+                    <p className="text-base sm:text-lg font-bold text-[#6B1B2A] leading-snug">
+                      قيمة قيد التنفيذ (COD)
+                    </p>
+                    <p className="text-3xl sm:text-4xl font-bold text-[#1F4D2B] mt-3 tabular-nums leading-none">
+                      {pipelineValue.toLocaleString("en-US")}{" "}
+                      <span className="text-lg font-bold">ج.م</span>
+                    </p>
+                  </div>
+
+                  <div className="admin-card min-h-[142px] p-5 sm:p-6 flex flex-col justify-center">
+                    <p className="text-base sm:text-lg font-bold text-[#6B1B2A] leading-snug">
+                      متوسط الطلب المُسلَّم
+                    </p>
+                    <p className="text-3xl sm:text-4xl font-bold text-[#1F4D2B] mt-3 tabular-nums leading-none">
+                      {avgOrderValue.toLocaleString("en-US")}{" "}
+                      <span className="text-lg font-bold">ج.م</span>
+                    </p>
+                  </div>
+
+                  <div className="admin-card min-h-[142px] p-5 sm:p-6 flex flex-col justify-center">
+                    <p className="text-base sm:text-lg font-bold text-[#6B1B2A] leading-snug">
+                      في انتظار الشحن
+                    </p>
+                    <p className="text-3xl sm:text-4xl font-bold text-[#1F4D2B] mt-3 tabular-nums leading-none">
+                      {pendingOrdersCount}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Middle Row: Real 7-Day Delivered Revenue Bar Chart + Latest Activity */}
+                <div className="grid lg:grid-cols-12 gap-5">
+                  <div className="lg:col-span-7 admin-card p-6 flex flex-col justify-between">
+                    <div className="flex items-start justify-between gap-2 mb-6">
+                      <div>
+                        <h2 className="text-lg font-bold text-[#1F4D2B]">
+                          الإيراد المُسلَّم - آخر 7 أيام
+                        </h2>
+                        <p className="text-xs sm:text-sm font-semibold text-[#6B1B2A] mt-0.5">
+                          بيانات فعلية من الطلبات بحالة «تم التسليم» فقط
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSection("analytics")}
+                        className="text-xs sm:text-sm font-bold px-3.5 py-1 rounded-full bg-[#FBF1D9] border border-[#D9C08B] text-[#1F4D2B] hover:bg-[#1F4D2B] hover:text-[#FBF1D9] transition-colors"
+                      >
+                        عرض التحليلات ←
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-7 gap-2 sm:gap-3 items-end h-44 pt-4">
+                      {chartDays.map((b) => (
+                        <div
+                          key={b.dateKey}
+                          className="flex flex-col items-center justify-end h-full gap-2"
+                        >
+                          <div
+                            title={`${b.dateKey}: ${b.deliveredValue.toLocaleString("en-US")} ج.م (${b.submittedCount} طلب)`}
+                            style={{ height: `${b.pct}%` }}
+                            className={`w-full max-w-[44px] rounded-t-lg transition-all duration-300 ${
+                              b.isToday
+                                ? "bg-[#1F4D2B]"
+                                : "bg-[#E8A317]/70 hover:bg-[#E8A317]"
+                            }`}
+                          />
+                          <span
+                            className={`text-xs tabular-nums ${
+                              b.isToday
+                                ? "font-bold text-[#1F4D2B]"
+                                : "font-bold text-[#6B1B2A]"
+                            }`}
+                          >
+                            {b.day}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="lg:col-span-5 admin-card p-6">
+                    <div className="mb-4">
+                      <h2 className="text-lg font-bold text-[#1F4D2B]">
+                        آخر الحركة
+                      </h2>
+                      <p className="text-xs sm:text-sm font-semibold text-[#6B1B2A] mt-0.5">
+                        حسب التوقيت
+                      </p>
+                    </div>
+
+                    <div className="divide-y divide-[#E6D5AD]">
+                      {data.activities.slice(0, 5).map((act) => (
+                        <div
+                          key={act.id}
+                          className="py-3 first:pt-1 last:pb-0 flex items-start gap-2.5"
+                        >
+                          <span className="w-2.5 h-2.5 rounded-full bg-[#E8A317] mt-1.5 shrink-0"></span>
+                          <div className="min-w-0">
+                            <p className="text-sm font-bold text-[#1F4D2B] leading-snug">
+                              {act.text}
+                            </p>
+                            <p className="text-xs font-semibold text-[#6B1B2A] mt-0.5">
+                              {act.createdAt
+                                ? formatRelativeTime(act.createdAt)
+                                : act.timeLabel}
+                            </p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Latest Orders Table */}
+                <div className="admin-card overflow-hidden">
+                  <div className="px-6 py-4 flex items-center justify-between border-b border-[#E6D5AD]">
+                    <div>
+                      <h2 className="text-lg font-bold text-[#1F4D2B]">
+                        أحدث الطلبات
+                      </h2>
+                      <p className="text-xs sm:text-sm font-semibold text-[#6B1B2A] mt-0.5">
+                        كل الطلبات الواردة من المتجر
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSection("orders")}
+                      className="inline-flex items-center gap-1.5 text-sm font-bold text-[#1F4D2B] hover:text-[#6B1B2A]"
+                    >
+                      <span>كل الطلبات</span>
+                      <ArrowLeft className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead className="bg-[#FBF1D9] text-[#6B1B2A] text-xs sm:text-sm">
+                        <tr>
+                          <th className="py-3.5 px-5 text-start font-bold">
+                            الطلب
+                          </th>
+                          <th className="py-3.5 px-5 text-start font-bold">
+                            العميل
+                          </th>
+                          <th className="py-3.5 px-5 text-start font-bold">
+                            المحافظة
+                          </th>
+                          <th className="py-3.5 px-5 text-start font-bold">
+                            الإجمالي
+                          </th>
+                          <th className="py-3.5 px-5 text-start font-bold">
+                            الحالة
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#E6D5AD]">
+                        {data.orders.slice(0, 5).map((order) => {
+                          const st = statusPillClasses(order.status);
+                          return (
+                            <tr
+                              key={order.id}
+                              onClick={() => setSelectedOrder(order)}
+                              className="hover:bg-[#FBF1D9]/60 cursor-pointer transition-colors"
+                            >
+                              <td className="py-3.5 px-5 font-bold text-[#1F4D2B] tabular-nums">
+                                {order.orderNumber}
+                              </td>
+                              <td className="py-3.5 px-5">
+                                <div className="flex items-center gap-2.5">
+                                  <span className="w-8 h-8 rounded-full bg-[#FBF1D9] border border-[#D9C08B] text-[#6B1B2A] text-xs font-bold flex items-center justify-center shrink-0">
+                                    {getInitials(order.fullName)}
+                                  </span>
+                                  <span className="font-bold text-[#1F4D2B]">
+                                    {order.fullName}
+                                  </span>
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-5 font-semibold text-[#6B1B2A]">
+                                {order.governorate}
+                              </td>
+                              <td className="py-3.5 px-5 font-bold text-[#1F4D2B] tabular-nums">
+                                {order.totalEgp.toLocaleString("en-US")} ج.م
+                              </td>
+                              <td className="py-3.5 px-5">
+                                <span
+                                  className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full border ${st.pill}`}
+                                >
+                                  <span
+                                    className={`w-2 h-2 rounded-full ${st.dot}`}
+                                  ></span>
+                                  <span>{order.status}</span>
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Inventory Progress Bars Card */}
+                <div className="admin-card p-6">
+                  <div className="flex items-center justify-between mb-5">
+                    <div>
+                      <h2 className="text-lg font-bold text-[#1F4D2B]">
+                        المخزون
+                      </h2>
+                      <p className="text-xs sm:text-sm font-semibold text-[#6B1B2A] mt-0.5">
+                        الكميات المتبقية من حصاد الموسم
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSection("inventory")}
+                      className="inline-flex items-center gap-1.5 text-sm font-bold text-[#1F4D2B] hover:text-[#6B1B2A]"
+                    >
+                      <span>إدارة المخزون</span>
+                      <ArrowLeft className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="space-y-4">
+                    {data.products.slice(0, 5).map((prod) => {
+                      const pct = Math.min(
+                        100,
+                        Math.round(
+                          (prod.stock / Math.max(1, prod.maxStock)) * 100
+                        )
+                      );
+                      const isLow = prod.stock === 0 || pct <= 30;
+                      return (
+                        <div key={prod.id} className="space-y-1.5">
+                          <div className="flex items-center justify-between text-sm">
+                            <span className="font-bold text-[#1F4D2B]">
+                              {prod.titleAr}
+                            </span>
+                            <span className="font-bold text-[#6B1B2A] tabular-nums">
+                              {prod.stock} من {prod.maxStock}
+                            </span>
+                          </div>
+                          <div className="h-2.5 rounded-full bg-[#F5E7C4] overflow-hidden">
+                            <div
+                              style={{ width: `${Math.max(pct, prod.stock === 0 ? 2 : pct)}%` }}
+                              className={`h-full rounded-full transition-all duration-500 ${
+                                isLow ? "bg-[#B87A14]" : "bg-[#1F4D2B]"
+                              }`}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* ==================== ANALYTICS & FEEDBACK ==================== */}
+            {section === "analytics" && (
+              <AnalyticsSection
+                apiBase={API_BASE}
+                token={authToken}
+                onUnauthorized={handleLogout}
+                onFeedbackChanged={() => fetchDashboard(true)}
+              />
+            )}
+
+            {/* ==================== ORDERS ==================== */}
+            {section === "orders" && (
+              <div className="space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <h1 className="text-2xl sm:text-3xl font-bold text-[#1F4D2B]">
+                      إدارة الطلبات ({data.orders.length})
+                    </h1>
+                    <p className="text-sm font-semibold text-[#6B1B2A] mt-1">
+                      جميع الطلبات الواردة بنظام الدفع عند الاستلام
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleExportCsv}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-[#D9C08B] bg-[#FFFDF7] hover:bg-[#F6E9C8] text-sm font-bold text-[#1F4D2B]"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>تصدير CSV</span>
+                  </button>
+                </div>
+
+                <div className="admin-card p-4 flex flex-col md:flex-row gap-3 justify-between">
+                  <div className="relative flex-grow max-w-md">
+                    <Search className="w-4 h-4 text-[#6B1B2A] absolute top-1/2 -translate-y-1/2 start-3" />
+                    <input
+                      value={orderSearch}
+                      onChange={(e) => setOrderSearch(e.target.value)}
+                      placeholder="ابحث برقم الطلب أو الاسم أو الواتساب أو المحافظة..."
+                      className="w-full ps-9 pe-3 py-2.5 rounded-xl border border-[#D9C08B] bg-white text-sm font-medium text-[#1F4D2B] focus:outline-none focus:border-[#1F4D2B]"
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {["الكل", ...ORDER_STATUSES].map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => setOrderStatusFilter(st)}
+                        className={`px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-bold transition-colors ${
+                          orderStatusFilter === st
+                            ? "bg-[#1F4D2B] text-[#FBF1D9]"
+                            : "bg-[#FBF1D9] text-[#6B1B2A] hover:bg-[#E8A317]/30"
+                        }`}
+                      >
+                        {st}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="admin-card overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead className="bg-[#FBF1D9] text-[#6B1B2A] text-xs sm:text-sm">
+                        <tr>
+                          <th className="py-3.5 px-4 text-start font-bold">الطلب</th>
+                          <th className="py-3.5 px-4 text-start font-bold">العميل</th>
+                          <th className="py-3.5 px-4 text-start font-bold">الواتساب</th>
+                          <th className="py-3.5 px-4 text-start font-bold">المحافظة</th>
+                          <th className="py-3.5 px-4 text-start font-bold">الإجمالي</th>
+                          <th className="py-3.5 px-4 text-start font-bold">الحالة</th>
+                          <th className="py-3.5 px-4 text-start font-bold">إجراءات</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#E6D5AD]">
+                        {filteredOrders.length === 0 ? (
+                          <tr>
+                            <td
+                              colSpan={7}
+                              className="py-10 text-center text-sm font-bold text-[#6B1B2A]"
+                            >
+                              لا توجد طلبات مطابقة
+                            </td>
+                          </tr>
+                        ) : (
+                          filteredOrders.map((order) => (
+                            <tr
+                              key={order.id}
+                              className="hover:bg-[#FBF1D9]/50 transition-colors"
+                            >
+                              <td className="py-3.5 px-4 font-bold text-[#1F4D2B] tabular-nums">
+                                {order.orderNumber}
+                              </td>
+                              <td className="py-3.5 px-4 font-bold text-[#1F4D2B]">
+                                {order.fullName}
+                              </td>
+                              <td
+                                className="py-3.5 px-4 text-sm font-semibold text-[#6B1B2A]"
+                                dir="ltr"
+                              >
+                                {order.whatsapp}
+                              </td>
+                              <td className="py-3.5 px-4 text-sm font-semibold text-[#1F4D2B]">
+                                {order.governorate}
+                              </td>
+                              <td className="py-3.5 px-4 font-bold text-[#6B1B2A] tabular-nums">
+                                {order.totalEgp.toLocaleString("en-US")} ج.م
+                              </td>
+                              <td className="py-3.5 px-4">
+                                <div className="order-status-menu relative">
+                                  <button
+                                    type="button"
+                                    onClick={(event) => {
+                                      const rect = event.currentTarget.getBoundingClientRect();
+                                      setOpenOrderStatusMenu((current) =>
+                                        current?.id === order.id
+                                          ? null
+                                          : {
+                                              id: order.id,
+                                              top: rect.bottom + 8,
+                                              right: window.innerWidth - rect.right,
+                                            }
+                                      );
+                                    }}
+                                    aria-haspopup="listbox"
+                                    aria-expanded={openOrderStatusMenu?.id === order.id}
+                                    className={`min-w-[122px] inline-flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs sm:text-sm font-bold transition-colors ${
+                                      statusPillClasses(order.status).pill
+                                    }`}
+                                  >
+                                    <span className="flex items-center gap-1.5">
+                                      <span className={`w-1.5 h-1.5 rounded-full ${statusPillClasses(order.status).dot}`} />
+                                      {order.status}
+                                    </span>
+                                    <i className={`fas fa-chevron-down text-[10px] transition-transform ${openOrderStatusMenu?.id === order.id ? "rotate-180" : ""}`} />
+                                  </button>
+
+                                  {openOrderStatusMenu?.id === order.id && (
+                                    <div
+                                      className="order-status-options fixed z-50 min-w-[178px] overflow-hidden rounded-xl border border-[#D9C08B] bg-[#FFFDF7] p-1.5 shadow-xl"
+                                      style={{ top: openOrderStatusMenu.top, right: openOrderStatusMenu.right }}
+                                      role="listbox"
+                                    >
+                                      {[order.status, ...ORDER_STATUS_TRANSITIONS[order.status]].map((status) => {
+                                        const isCurrent = status === order.status;
+                                        const styles = statusPillClasses(status);
+                                        return (
+                                          <button
+                                            key={status}
+                                            type="button"
+                                            role="option"
+                                            aria-selected={isCurrent}
+                                            onClick={() => {
+                                              if (!isCurrent) handleUpdateOrderStatus(order.id, status);
+                                              setOpenOrderStatusMenu(null);
+                                            }}
+                                            className={`w-full flex items-center justify-between gap-3 px-3 py-2 rounded-lg text-start text-xs sm:text-sm font-bold transition-colors ${
+                                              isCurrent
+                                                ? "bg-[#FBF1D9] text-[#1F4D2B]"
+                                                : "text-[#1F4D2B] hover:bg-[#FBF1D9]"
+                                            }`}
+                                          >
+                                            <span className="flex items-center gap-2">
+                                              <span className={`w-2 h-2 rounded-full ${styles.dot}`} />
+                                              {status}
+                                            </span>
+                                            {isCurrent && <i className="fas fa-check text-[#1F4D2B] text-[10px]" />}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-4">
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedOrder(order)}
+                                    className="p-1.5 rounded-lg border border-[#E6D5AD] text-[#1F4D2B] hover:bg-[#1F4D2B] hover:text-white transition-colors"
+                                    title="عرض التفاصيل"
+                                  >
+                                    <Eye className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (
+                                        confirm(
+                                          `هل تريد حذف الطلب ${order.orderNumber}؟`
+                                        )
+                                      ) {
+                                        handleDeleteOrder(order.id);
+                                      }
+                                    }}
+                                    className="p-1.5 rounded-lg border border-[#6B1B2A]/30 text-[#6B1B2A] hover:bg-[#6B1B2A] hover:text-white transition-colors"
+                                    title="حذف"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* ==================== PRODUCTS CRUD ==================== */}
+            {section === "products" && (
+              <div className="space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <h1 className="text-2xl sm:text-3xl font-bold text-[#1F4D2B]">
+                      إدارة المنتجات ({data.products.length})
+                    </h1>
+                    <p className="text-sm font-semibold text-[#6B1B2A] mt-1">
+                      أي إضافة أو تعديل أو حذف ينعكس مباشرة في متجر عسل جاد
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingProduct(null);
+                      setProductModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#B87A14] hover:bg-[#1F4D2B] text-white text-sm font-bold shadow-sm transition-colors"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>إضافة منتج جديد</span>
+                  </button>
+                </div>
+
+                <div className="admin-card p-4">
+                  <div className="relative max-w-md">
+                    <Search className="w-4 h-4 text-[#6B1B2A] absolute top-1/2 -translate-y-1/2 start-3" />
+                    <input
+                      value={productSearch}
+                      onChange={(e) => setProductSearch(e.target.value)}
+                      placeholder="ابحث عن منتج بالاسم..."
+                      className="w-full ps-9 pe-3 py-2.5 rounded-xl border border-[#D9C08B] bg-white text-sm font-medium text-[#1F4D2B] focus:outline-none focus:border-[#1F4D2B]"
+                    />
+                  </div>
+                </div>
+
+                {filteredProducts.length === 0 ? (
+                  <div className="admin-card p-10 text-center">
+                    <Package className="w-10 h-10 text-[#B87A14] mx-auto mb-3" />
+                    <p className="text-base font-bold text-[#1F4D2B]">
+                      لا توجد منتجات مضافة حالياً
+                    </p>
+                    <p className="text-sm font-medium text-[#6B1B2A] mt-1">
+                      اضغط على «إضافة منتج جديد» لإضافة أول منتج حقيقي لمتجر عسل جاد.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                    {filteredProducts.map((product) => {
+                      const isPublished = product.active !== false;
+                      return (
+                        <div
+                          key={product.id}
+                          className={`admin-card overflow-hidden flex flex-col ${
+                            isPublished ? "" : "opacity-80 border-[#6B1B2A]/40"
+                          }`}
+                        >
+                          <div className="relative h-44 bg-[#FBF1D9]">
+                            <img
+                              src={resolveAdminImageUrl(product.image, API_BASE)}
+                              alt={product.titleAr}
+                              className="w-full h-full object-cover"
+                            />
+                            {product.badgeAr && (
+                              <span className="absolute top-3 start-3 text-xs font-bold px-2.5 py-1 rounded-full bg-[#1F4D2B] text-[#FBF1D9] border border-[#E8A317]/60">
+                                {product.badgeAr}
+                              </span>
+                            )}
+                            <span
+                              className={`absolute top-3 end-3 text-[11px] font-bold px-2.5 py-1 rounded-full border ${
+                                isPublished
+                                  ? "bg-[#EEF5F0] text-[#1F4D2B] border-[#1F4D2B]/30"
+                                  : "bg-[#FDF0F2] text-[#6B1B2A] border-[#6B1B2A]/30"
+                              }`}
+                            >
+                              {isPublished ? "منشور" : "مخفي"}
+                            </span>
+                            {product.images && product.images.length > 0 && (
+                              <span className="absolute bottom-2 end-2 text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#1F4D2B]/90 text-[#FBF1D9]">
+                                +{product.images.length} صور
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="p-4 flex flex-col flex-grow">
+                            <div className="flex items-start justify-between gap-2">
+                              <h3 className="font-bold text-base text-[#1F4D2B]">
+                                {product.titleAr}
+                              </h3>
+                              <span className="font-bold text-base text-[#6B1B2A] whitespace-nowrap">
+                                {product.priceEgp} ج.م
+                              </span>
+                            </div>
+                            <p className="text-xs sm:text-sm font-semibold text-[#6B1B2A] mt-1">
+                              {product.subtitleAr}
+                            </p>
+                            <p className="text-sm font-medium text-[#1F4D2B] mt-2 line-clamp-2 flex-grow">
+                              {product.descAr}
+                            </p>
+
+                            <div className="mt-4 pt-3 border-t border-[#E6D5AD] flex items-center justify-between gap-2 flex-wrap">
+                              <span
+                                className={`text-xs font-bold px-2.5 py-1 rounded-lg ${
+                                  product.stock === 0
+                                    ? "bg-[#FDF0F2] text-[#6B1B2A]"
+                                    : "bg-[#EEF5F0] text-[#1F4D2B]"
+                                }`}
+                              >
+                                المخزون: {product.stock}
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleProductActive(product)}
+                                  title={
+                                    isPublished
+                                      ? "إخفاء المنتج من المتجر"
+                                      : "نشر المنتج في المتجر"
+                                  }
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#D9C08B] bg-white hover:bg-[#FBF1D9] text-[#1F4D2B] text-xs font-bold transition-colors"
+                                >
+                                  {isPublished ? (
+                                    <>
+                                      <EyeOff className="w-3.5 h-3.5" />
+                                      <span>إخفاء</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Eye className="w-3.5 h-3.5" />
+                                      <span>نشر</span>
+                                    </>
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingProduct(product);
+                                    setProductModalOpen(true);
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#E6D5AD] bg-[#FBF1D9] hover:bg-[#E8A317] text-[#1F4D2B] text-xs font-bold transition-colors"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                  <span>تعديل</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteProduct(product)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#6B1B2A]/30 text-[#6B1B2A] hover:bg-[#6B1B2A] hover:text-white text-xs font-bold transition-colors"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>حذف</span>
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* ==================== INVENTORY ==================== */}
+            {section === "inventory" && (
+              <div className="space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <h1 className="text-2xl sm:text-3xl font-bold text-[#1F4D2B]">
+                      إدارة المخزون
+                    </h1>
+                    <p className="text-sm font-semibold text-[#6B1B2A] mt-1">
+                      تعديل سريع لكميات المنتجات المتاحة وتنبيهات النقص
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setInventoryFilter("all")}
+                      className={`px-4 py-2 rounded-xl text-sm font-bold border ${
+                        inventoryFilter === "all"
+                          ? "bg-[#1F4D2B] text-[#FBF1D9] border-[#1F4D2B]"
+                          : "bg-[#FFFDF7] text-[#6B1B2A] border-[#D9C08B]"
+                      }`}
+                    >
+                      كل المنتجات ({data.products.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setInventoryFilter("low")}
+                      className={`px-4 py-2 rounded-xl text-sm font-bold border ${
+                        inventoryFilter === "low"
+                          ? "bg-[#6B1B2A] text-[#FBF1D9] border-[#6B1B2A]"
+                          : "bg-[#FFFDF7] text-[#6B1B2A] border-[#D9C08B]"
+                      }`}
+                    >
+                      منخفض / نافد ({lowStockCount})
+                    </button>
+                  </div>
+                </div>
+
+                <div className="admin-card divide-y divide-[#E6D5AD]/70">
+                  {filteredInventory.map((prod) => {
+                    const pct = Math.min(
+                      100,
+                      Math.round((prod.stock / Math.max(1, prod.maxStock)) * 100)
+                    );
+                    const isLow = prod.stock === 0 || pct <= 30;
+                    return (
+                      <div
+                        key={prod.id}
+                        className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                      >
+                        <div className="flex items-center gap-3 flex-grow min-w-0">
+                          <img
+                            src={resolveAdminImageUrl(prod.image, API_BASE)}
+                            alt={prod.titleAr}
+                            className="w-12 h-12 rounded-xl object-cover border border-[#E6D5AD] shrink-0"
+                          />
+                          <div className="flex-grow min-w-0">
+                            <p className="font-bold text-sm text-[#1F4D2B]">
+                              {prod.titleAr}
+                            </p>
+                            <div className="flex items-center gap-3 mt-1.5">
+                              <div className="flex-grow max-w-xs h-2 rounded-full bg-[#F5E7C4] overflow-hidden">
+                                <div
+                                  style={{ width: `${pct}%` }}
+                                  className={`h-full rounded-full ${
+                                    isLow ? "bg-[#B87A14]" : "bg-[#1F4D2B]"
+                                  }`}
+                                />
+                              </div>
+                              <span className="text-xs font-bold text-[#6B1B2A] tabular-nums">
+                                {prod.stock} / {prod.maxStock}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateStock(prod, prod.stock - 1)}
+                            className="w-8 h-8 rounded-lg border border-[#E6D5AD] bg-[#FBF1D9] hover:bg-[#6B1B2A] hover:text-white font-bold text-sm"
+                          >
+                            -
+                          </button>
+                          <span className="w-10 text-center font-bold text-sm tabular-nums">
+                            {prod.stock}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateStock(prod, prod.stock + 1)}
+                            className="w-8 h-8 rounded-lg border border-[#E6D5AD] bg-[#FBF1D9] hover:bg-[#1F4D2B] hover:text-white font-bold text-sm"
+                          >
+                            +
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateStock(prod, prod.stock + 10)}
+                            className="px-3 py-1.5 rounded-lg bg-[#1F4D2B] hover:bg-[#B87A14] text-[#FBF1D9] text-xs font-bold"
+                          >
+                            +10 تزويد
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* ==================== CUSTOMERS ==================== */}
+            {section === "customers" && (
+              <div className="space-y-5">
+                <div>
+                  <h1 className="text-2xl sm:text-3xl font-bold text-[#1F4D2B]">
+                    العملاء ({customers.length})
+                  </h1>
+                  <p className="text-sm font-semibold text-[#6B1B2A] mt-1">
+                    قائمة العملاء المجمّعة تلقائياً من الطلبات
+                  </p>
+                </div>
+
+                <div className="admin-card overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead className="bg-[#FBF1D9] text-[#6B1B2A] text-xs sm:text-sm">
+                        <tr>
+                          <th className="py-3.5 px-4 text-start font-bold">العميل</th>
+                          <th className="py-3.5 px-4 text-start font-bold">الواتساب</th>
+                          <th className="py-3.5 px-4 text-start font-bold">المحافظة</th>
+                          <th className="py-3.5 px-4 text-start font-bold">الطلبات</th>
+                          <th className="py-3.5 px-4 text-start font-bold">إجمالي المشتريات</th>
+                          <th className="py-3.5 px-4 text-start font-bold">تواصل</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#E6D5AD]">
+                        {customers.map((c) => {
+                          const digits = c.whatsapp.replace(/\D/g, "");
+                          const wa = digits.startsWith("0") ? `2${digits}` : digits;
+                          return (
+                            <tr key={c.key} className="hover:bg-[#FBF1D9]/50">
+                              <td className="py-3.5 px-4 font-bold text-[#1F4D2B]">
+                                {c.fullName}
+                              </td>
+                              <td
+                                className="py-3.5 px-4 text-sm font-semibold text-[#6B1B2A]"
+                                dir="ltr"
+                              >
+                                {c.whatsapp}
+                              </td>
+                              <td className="py-3.5 px-4 text-sm font-semibold text-[#1F4D2B]">
+                                {c.governorate}
+                              </td>
+                              <td className="py-3.5 px-4 font-bold tabular-nums">
+                                {c.ordersCount}
+                              </td>
+                              <td className="py-3.5 px-4 font-bold text-[#6B1B2A] tabular-nums">
+                                {c.totalSpent.toLocaleString("en-US")} ج.م
+                              </td>
+                              <td className="py-3.5 px-4">
+                                <a
+                                  href={`https://wa.me/${wa}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1F4D2B] text-[#FBF1D9] text-xs font-bold hover:bg-[#B87A14]"
+                                >
+                                  <MessageCircle className="w-3.5 h-3.5" />
+                                  <span>واتساب</span>
+                                </a>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* ==================== HARVEST ==================== */}
+            {section === "harvest" && (
+              <div className="space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <h1 className="text-2xl sm:text-3xl font-bold text-[#1F4D2B]">
+                      سجل الحصاد والدفعات
+                    </h1>
+                    <p className="text-sm font-semibold text-[#6B1B2A] mt-1">
+                      متابعة دفعات الفرز والمناحل الموسمية لعسل جاد
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setHarvestFormOpen((v) => !v)}
+                    className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#B87A14] text-white text-sm font-bold"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>تسجيل دفعة حصاد</span>
+                  </button>
+                </div>
+
+                {harvestFormOpen && (
+                  <form
+                    onSubmit={handleAddHarvest}
+                    className="admin-card p-5 grid sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end"
+                  >
+                    <div>
+                      <label className="block text-xs font-bold mb-1">كود الدفعة</label>
+                      <input
+                        value={newHarvest.batchCode}
+                        onChange={(e) =>
+                          setNewHarvest({ ...newHarvest, batchCode: e.target.value })
+                        }
+                        placeholder="BATCH-2026-04"
+                        className="w-full px-3 py-2 rounded-xl border border-[#E6D5AD] text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold mb-1">المنحل</label>
+                      <input
+                        value={newHarvest.apiaryName}
+                        onChange={(e) =>
+                          setNewHarvest({ ...newHarvest, apiaryName: e.target.value })
+                        }
+                        className="w-full px-3 py-2 rounded-xl border border-[#E6D5AD] text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold mb-1">نوع العسل</label>
+                      <input
+                        value={newHarvest.honeyType}
+                        onChange={(e) =>
+                          setNewHarvest({ ...newHarvest, honeyType: e.target.value })
+                        }
+                        className="w-full px-3 py-2 rounded-xl border border-[#E6D5AD] text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold mb-1">الكمية (كجم)</label>
+                      <input
+                        type="number"
+                        value={newHarvest.quantityKg}
+                        onChange={(e) =>
+                          setNewHarvest({ ...newHarvest, quantityKg: e.target.value })
+                        }
+                        className="w-full px-3 py-2 rounded-xl border border-[#E6D5AD] text-xs"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      className="px-4 py-2 rounded-xl bg-[#1F4D2B] text-[#FBF1D9] text-xs font-bold"
+                    >
+                      حفظ الدفعة
+                    </button>
+                  </form>
+                )}
+
+                <div className="admin-card overflow-hidden">
+                  <table className="w-full text-sm">
+                    <thead className="bg-[#FBF1D9]/80 text-[#6B1B2A] text-xs">
+                      <tr>
+                        <th className="py-3 px-4 text-start">رقم الدفعة</th>
+                        <th className="py-3 px-4 text-start">المنحل</th>
+                        <th className="py-3 px-4 text-start">النوع</th>
+                        <th className="py-3 px-4 text-start">الكمية</th>
+                        <th className="py-3 px-4 text-start">التاريخ</th>
+                        <th className="py-3 px-4 text-start">الحالة</th>
+                        <th className="py-3 px-4 text-start">حذف</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E6D5AD]/60">
+                      {data.harvests.map((h: HarvestBatch) => (
+                        <tr key={h.id}>
+                          <td className="py-3 px-4 font-bold">{h.batchCode}</td>
+                          <td className="py-3 px-4">{h.apiaryName}</td>
+                          <td className="py-3 px-4">{h.honeyType}</td>
+                          <td className="py-3 px-4 font-bold text-[#6B1B2A]">
+                            {h.quantityKg} كجم
+                          </td>
+                          <td className="py-3 px-4 text-xs">{h.date}</td>
+                          <td className="py-3 px-4">
+                            <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-[#EEF5F0] text-[#1F4D2B]">
+                              {h.status}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4">
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteHarvest(h.id)}
+                              className="text-[#6B1B2A] hover:text-black"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* ==================== REPORTS ==================== */}
+            {section === "reports" && (
+              <div className="space-y-5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h1 className="text-2xl sm:text-3xl font-bold text-[#1F4D2B]">
+                      التقارير والإحصائيات
+                    </h1>
+                    <p className="text-sm font-semibold text-[#6B1B2A] mt-1">
+                      توزيع المبيعات حسب المحافظات وحالات الطلبات
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleExportCsv}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#1F4D2B] text-[#FBF1D9] text-sm font-bold"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>تصدير تقرير الطلبات</span>
+                  </button>
+                </div>
+
+                <div className="grid md:grid-cols-2 gap-5">
+                  <div className="admin-card p-6 space-y-4">
+                    <h2 className="font-bold text-lg text-[#1F4D2B]">
+                      توزيع الطلبات حسب المحافظة
+                    </h2>
+                    {Object.entries(
+                      data.orders.reduce<Record<string, number>>((acc, o) => {
+                        acc[o.governorate || "غير محدد"] =
+                          (acc[o.governorate || "غير محدد"] || 0) + o.totalEgp;
+                        return acc;
+                      }, {})
+                    ).map(([gov, sum]) => {
+                      const pct = Math.min(
+                        100,
+                        Math.round((sum / Math.max(1, realizedRevenue + pipelineValue)) * 100)
+                      );
+                      return (
+                        <div key={gov} className="space-y-1.5">
+                          <div className="flex justify-between text-sm font-bold">
+                            <span className="text-[#1F4D2B]">{gov}</span>
+                            <span className="text-[#6B1B2A]">
+                              {sum.toLocaleString("en-US")} ج.م
+                            </span>
+                          </div>
+                          <div className="h-2.5 rounded-full bg-[#F5E7C4] overflow-hidden">
+                            <div
+                              style={{ width: `${Math.max(8, pct)}%` }}
+                              className="h-full bg-[#1F4D2B] rounded-full"
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="admin-card p-6 space-y-4">
+                    <h2 className="font-bold text-lg text-[#1F4D2B]">
+                      ملخص حالات الطلبات
+                    </h2>
+                    {ORDER_STATUSES.map((st) => {
+                      const count = data.orders.filter(
+                        (o) => o.status === st
+                      ).length;
+                      return (
+                        <div
+                          key={st}
+                          className="flex items-center justify-between py-2.5 border-b border-[#E6D5AD] last:border-0 text-sm"
+                        >
+                          <span className="font-bold text-[#1F4D2B]">{st}</span>
+                          <span className="font-bold px-3 py-0.5 rounded-full bg-[#FBF1D9] border border-[#D9C08B] text-[#6B1B2A] tabular-nums">
+                            {count}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* ==================== CONTACT SETTINGS ==================== */}
+            {section === "settings" && (
+              <div className="space-y-5 max-w-2xl">
+                <div>
+                  <h1 className="text-2xl sm:text-3xl font-bold text-[#1F4D2B]">
+                    إعدادات أيقونة التواصل
+                  </h1>
+                  <p className="text-sm font-semibold text-[#6B1B2A] mt-1">
+                    تحكّم في رقم الواتساب ورابط صفحة الفيسبوك (ماسنجر) الظاهرين في أيقونة التواصل بالمتجر
+                  </p>
+                </div>
+
+                <form
+                  onSubmit={handleSaveSettings}
+                  className="admin-card p-5 sm:p-6 space-y-5"
+                >
+                  <div>
+                    <label className="block text-sm font-bold text-[#1F4D2B] mb-1.5">
+                      رقم الواتساب (اختياري)
+                    </label>
+                    <input
+                      type="text"
+                      value={settingsForm.whatsappNumber}
+                      onChange={(e) =>
+                        setSettingsForm((prev) => ({
+                          ...prev,
+                          whatsappNumber: e.target.value,
+                        }))
+                      }
+                      dir="ltr"
+                      placeholder="مثال: 201012345678 (اتركه فارغاً بدون رقم حالياً)"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#D9C08B] bg-white text-sm text-[#1F4D2B] focus:outline-none focus:border-[#1F4D2B]"
+                    />
+                    <p className="text-xs font-medium text-[#6B1B2A] mt-1.5">
+                      عند ترك الحقل فارغاً سيظهر زر الواتساب بدون تحويل لرقم حالياً (قريباً)، وعند كتابة الرقم بصيغة دولية مثل{" "}
+                      <span dir="ltr" className="font-bold">
+                        2010xxxxxxxx
+                      </span>{" "}
+                      سيتم التحويل إليه مباشرة.
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-bold text-[#1F4D2B] mb-1.5">
+                      رابط صفحة الفيسبوك (لماسنجر)
+                    </label>
+                    <input
+                      type="url"
+                      value={settingsForm.facebookUrl}
+                      onChange={(e) =>
+                        setSettingsForm((prev) => ({
+                          ...prev,
+                          facebookUrl: e.target.value,
+                        }))
+                      }
+                      dir="ltr"
+                      placeholder="https://www.facebook.com/share/1A68JDmeHz/"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#D9C08B] bg-white text-sm text-[#1F4D2B] focus:outline-none focus:border-[#1F4D2B]"
+                    />
+                  </div>
+
+                  {settingsMessage && (
+                    <div
+                      className={`px-4 py-3 rounded-xl text-xs sm:text-sm font-bold border ${
+                        settingsMessage.type === "ok"
+                          ? "bg-[#EEF5F0] text-[#1F4D2B] border-[#1F4D2B]/30"
+                          : "bg-[#FDF0F2] text-[#6B1B2A] border-[#6B1B2A]/30"
+                      }`}
+                    >
+                      {settingsMessage.text}
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-end">
+                    <button
+                      type="submit"
+                      disabled={savingSettings}
+                      className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-[#1F4D2B] hover:bg-[#6B1B2A] text-[#FBF1D9] text-sm font-bold transition-colors shadow-sm"
+                    >
+                      <Save className="w-4 h-4" />
+                      <span>
+                        {savingSettings ? "جاري الحفظ..." : "حفظ إعدادات التواصل"}
+                      </span>
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
+
+            {loading && data.products.length === 0 && (
+              <div className="admin-card p-10 text-center text-sm text-[#6B1B2A]">
+                جاري تحميل بيانات لوحة التحكم...
+              </div>
+            )}
+          </main>
+        </div>
+      </div>
+
+      {/* Footer matching mockup */}
+      <footer className="border-t border-[#D9C08B] py-4 px-4 sm:px-8 text-xs sm:text-sm font-semibold text-[#6B1B2A]">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
+          <span>عسل جاد • لوحة التحكم • Gad Honey Admin</span>
+          <div className="flex items-center gap-4">
+            <a
+              href={`${STOREFRONT_URL}tietosuojaseloste`}
+              target="_blank"
+              rel="noreferrer"
+              className="hover:text-[#1F4D2B]"
+            >
+              السياسات
+            </a>
+            <a
+              href={STOREFRONT_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="hover:text-[#1F4D2B]"
+            >
+              المتجر
+            </a>
+          </div>
+        </div>
+      </footer>
+
+      {/* Mobile Drawer */}
+      {mobileMenuOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/40 lg:hidden"
+          onClick={() => setMobileMenuOpen(false)}
+        >
+          <div
+            className="w-72 h-full bg-[#FBF1D9] p-5 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-4">
+              <span className="font-bold text-base text-[#1F4D2B]">القائمة</span>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                className="p-1.5 rounded-lg border border-[#E6D5AD]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {renderSidebarContent()}
+          </div>
+        </div>
+      )}
+
+      {/* Add/Edit Product Modal */}
+      <ProductModal
+        open={productModalOpen}
+        editingProduct={editingProduct}
+        apiBase={API_BASE}
+        authToken={authToken}
+        onClose={() => {
+          setProductModalOpen(false);
+          setEditingProduct(null);
+        }}
+        onSave={handleSaveProduct}
+      />
+
+      {/* Order Details Modal */}
+      <OrderDetailModal
+        order={selectedOrder}
+        onClose={() => setSelectedOrder(null)}
+        onUpdateStatus={handleUpdateOrderStatus}
+        onDelete={handleDeleteOrder}
+      />
+    </div>
+  );
+}

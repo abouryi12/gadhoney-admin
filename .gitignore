@@ -1,0 +1,10 @@
+node_modules/
+dist/
+data/
+.env
+*.log
+.design-backups/
+
+# SQLite temporary files
+*.db-wal
+*.db-shm
