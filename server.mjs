@@ -141,7 +141,7 @@ async function notifyTelegramOfNewOrder(order) {
     buttons.push([
       {
         text: "مراسلة العميل على واتساب",
-        url: `https://wa.me/2${order.whatsapp.slice(1)}`,
+        url: `https://wa.me/20${order.whatsapp.slice(1)}`,
       },
     ]);
   }
