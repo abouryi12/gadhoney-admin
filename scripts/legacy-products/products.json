@@ -1,0 +1,1210 @@
+[
+  {
+    "id": "gh-1",
+    "titleAr": "عسل نوارة البرسيم",
+    "titleEn": "Clover Blossom Honey",
+    "subtitleAr": "السعر للكيلو (1 كجم)",
+    "subtitleEn": "Price per 1 kg",
+    "descAr": "عسل نوارة البرسيم طبيعي 100% خام وغير مسخن من مناحل عسل جاد. من الأعسال الطبيعية النقية التي قد تتبلور شتاءً كعلامة على نقائها.",
+    "descEn": "100% pure raw unheated Clover Blossom Honey carefully sourced by Gad Honey.",
+    "priceEgp": 270,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "عسل طبيعي",
+    "badgeEn": "Natural Honey",
+    "image": "/uploads/01-clover-honey.webp",
+    "images": [],
+    "categories": [
+      "daily",
+      "raw"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-2",
+    "titleAr": "عسل زهرة الموالح",
+    "titleEn": "Citrus Blossom Honey",
+    "subtitleAr": "السعر للكيلو (1 كجم)",
+    "subtitleEn": "Price per 1 kg",
+    "descAr": "عسل زهرة الموالح طبيعي 100% خام وغير مسخن من مناحل عسل جاد. من الأعسال الطبيعية النقية التي قد تتبلور شتاءً كعلامة على نقائها.",
+    "descEn": "100% pure raw unheated Citrus Blossom Honey carefully sourced by Gad Honey.",
+    "priceEgp": 280,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "عسل موالح",
+    "badgeEn": "Citrus Honey",
+    "image": "/uploads/02-citrus-blossom-honey.webp",
+    "images": [],
+    "categories": [
+      "daily",
+      "raw"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-3",
+    "titleAr": "عسل حبة البركة (الأعشاب الطبية)",
+    "titleEn": "Black Seed Honey (Medicinal Herbs)",
+    "subtitleAr": "السعر للكيلو (1 كجم)",
+    "subtitleEn": "Price per 1 kg",
+    "descAr": "عسل حبة البركة (الأعشاب الطبية) طبيعي 100% خام وغير مسخن من مناحل عسل جاد. يتميز بثبات قوامه وعدم تجمده شتاءً.",
+    "descEn": "100% pure raw unheated Black Seed Honey (Medicinal Herbs) carefully sourced by Gad Honey.",
+    "priceEgp": 320,
+    "stock": 24,
+    "maxStock": 40,
+    "badgeAr": "أعشاب طبية",
+    "badgeEn": "Herbal Care",
+    "image": "/uploads/03-black-seed-honey.webp",
+    "images": [],
+    "categories": [
+      "immunity",
+      "raw"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-4",
+    "titleAr": "شمع عسل البرسيم",
+    "titleEn": "Clover Honeycomb",
+    "subtitleAr": "السعر للكيلو (1 كجم)",
+    "subtitleEn": "Price per 1 kg",
+    "descAr": "شمع عسل البرسيم طبيعي 100% خام وغير مسخن من مناحل عسل جاد. من الأعسال الطبيعية النقية التي قد تتبلور شتاءً كعلامة على نقائها.",
+    "descEn": "100% pure raw unheated Clover Honeycomb carefully sourced by Gad Honey.",
+    "priceEgp": 350,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "شمع طبيعي",
+    "badgeEn": "Honeycomb",
+    "image": "/uploads/04-clover-honeycomb.webp",
+    "images": [],
+    "categories": [
+      "raw",
+      "daily"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-5",
+    "titleAr": "شمع عسل الموالح",
+    "titleEn": "Citrus Honeycomb",
+    "subtitleAr": "السعر للكيلو (1 كجم)",
+    "subtitleEn": "Price per 1 kg",
+    "descAr": "شمع عسل الموالح طبيعي 100% خام وغير مسخن من مناحل عسل جاد. من الأعسال الطبيعية النقية التي قد تتبلور شتاءً كعلامة على نقائها.",
+    "descEn": "100% pure raw unheated Citrus Honeycomb carefully sourced by Gad Honey.",
+    "priceEgp": 350,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "شمع موالح",
+    "badgeEn": "Citrus Comb",
+    "image": "/uploads/05-citrus-honeycomb.webp",
+    "images": [],
+    "categories": [
+      "raw",
+      "daily"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-6",
+    "titleAr": "شمع عسل السدر",
+    "titleEn": "Sidr Honeycomb",
+    "subtitleAr": "السعر للكيلو (1 كجم)",
+    "subtitleEn": "Price per 1 kg",
+    "descAr": "شمع عسل السدر طبيعي 100% خام وغير مسخن من مناحل عسل جاد. يتميز بثبات قوامه وعدم تجمده شتاءً.",
+    "descEn": "100% pure raw unheated Sidr Honeycomb carefully sourced by Gad Honey.",
+    "priceEgp": 800,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "شمع سدر فاخر",
+    "badgeEn": "Sidr Comb",
+    "image": "/uploads/06-sidr-honeycomb.webp",
+    "images": [],
+    "categories": [
+      "raw",
+      "gifts"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-7",
+    "titleAr": "عسل البردقوش",
+    "titleEn": "Marjoram Honey",
+    "subtitleAr": "السعر للكيلو (1 كجم)",
+    "subtitleEn": "Price per 1 kg",
+    "descAr": "عسل البردقوش طبيعي 100% خام وغير مسخن من مناحل عسل جاد. من الأعسال الطبيعية النقية التي قد تتبلور شتاءً كعلامة على نقائها.",
+    "descEn": "100% pure raw unheated Marjoram Honey carefully sourced by Gad Honey.",
+    "priceEgp": 350,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "عسل أعشاب",
+    "badgeEn": "Marjoram",
+    "image": "/uploads/07-marjoram-honey.webp",
+    "images": [],
+    "categories": [
+      "daily",
+      "immunity"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-8",
+    "titleAr": "عسل اليانسون",
+    "titleEn": "Anise Honey",
+    "subtitleAr": "السعر للكيلو (1 كجم)",
+    "subtitleEn": "Price per 1 kg",
+    "descAr": "عسل اليانسون طبيعي 100% خام وغير مسخن من مناحل عسل جاد. يتميز بثبات قوامه وعدم تجمده شتاءً.",
+    "descEn": "100% pure raw unheated Anise Honey carefully sourced by Gad Honey.",
+    "priceEgp": 350,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "عسل يانسون",
+    "badgeEn": "Anise Honey",
+    "image": "/uploads/08-anise-honey.webp",
+    "images": [],
+    "categories": [
+      "daily",
+      "immunity"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-9",
+    "titleAr": "عسل الشمر",
+    "titleEn": "Fennel Honey",
+    "subtitleAr": "السعر للكيلو (1 كجم)",
+    "subtitleEn": "Price per 1 kg",
+    "descAr": "عسل الشمر طبيعي 100% خام وغير مسخن من مناحل عسل جاد. يتميز بثبات قوامه وعدم تجمده شتاءً.",
+    "descEn": "100% pure raw unheated Fennel Honey carefully sourced by Gad Honey.",
+    "priceEgp": 550,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "عسل شمر",
+    "badgeEn": "Fennel Honey",
+    "image": "/uploads/09-fennel-honey.webp",
+    "images": [],
+    "categories": [
+      "immunity",
+      "daily"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-10",
+    "titleAr": "عسل مكسرات",
+    "titleEn": "Honey with Nuts",
+    "subtitleAr": "السعر للكيلو (1 كجم)",
+    "subtitleEn": "Price per 1 kg",
+    "descAr": "عسل مكسرات طبيعي 100% خام وغير مسخن من مناحل عسل جاد. من الأعسال الطبيعية النقية التي قد تتبلور شتاءً كعلامة على نقائها.",
+    "descEn": "100% pure raw unheated Honey with Nuts carefully sourced by Gad Honey.",
+    "priceEgp": 600,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "عسل ومكسرات",
+    "badgeEn": "Nuts & Honey",
+    "image": "/uploads/10-nuts-honey.webp",
+    "images": [],
+    "categories": [
+      "gifts",
+      "daily"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-11",
+    "titleAr": "عسل الزعتر الصحراوي",
+    "titleEn": "Desert Thyme Honey",
+    "subtitleAr": "السعر للكيلو (1 كجم)",
+    "subtitleEn": "Price per 1 kg",
+    "descAr": "عسل الزعتر الصحراوي طبيعي 100% خام وغير مسخن من مناحل عسل جاد. من الأعسال الطبيعية النقية التي قد تتبلور شتاءً كعلامة على نقائها.",
+    "descEn": "100% pure raw unheated Desert Thyme Honey carefully sourced by Gad Honey.",
+    "priceEgp": 700,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "زعتر صحراوي",
+    "badgeEn": "Desert Thyme",
+    "image": "/uploads/11-desert-thyme-honey.webp",
+    "images": [],
+    "categories": [
+      "immunity",
+      "raw"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-12",
+    "titleAr": "عسل السدر المصري (قطفة مميزة جدا)",
+    "titleEn": "Egyptian Sidr Honey (Special Harvest)",
+    "subtitleAr": "السعر للكيلو (1 كجم)",
+    "subtitleEn": "Price per 1 kg",
+    "descAr": "عسل السدر المصري (قطفة مميزة جدا) طبيعي 100% خام وغير مسخن من مناحل عسل جاد. يتميز بثبات قوامه وعدم تجمده شتاءً.",
+    "descEn": "100% pure raw unheated Egyptian Sidr Honey (Special Harvest) carefully sourced by Gad Honey.",
+    "priceEgp": 800,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "قطفة مميزة",
+    "badgeEn": "Special Harvest",
+    "image": "/uploads/12-egyptian-sidr-honey.webp",
+    "images": [],
+    "categories": [
+      "immunity",
+      "gifts",
+      "raw"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-13",
+    "titleAr": "عسل السدر المصري الملكي",
+    "titleEn": "Egyptian Royal Sidr Honey",
+    "subtitleAr": "السعر للكيلو (1 كجم)",
+    "subtitleEn": "Price per 1 kg",
+    "descAr": "عسل السدر المصري الملكي طبيعي 100% خام وغير مسخن من مناحل عسل جاد. يتميز بثبات قوامه وعدم تجمده شتاءً.",
+    "descEn": "100% pure raw unheated Egyptian Royal Sidr Honey carefully sourced by Gad Honey.",
+    "priceEgp": 1100,
+    "stock": 22,
+    "maxStock": 40,
+    "badgeAr": "سدر ملكي",
+    "badgeEn": "Royal Sidr",
+    "image": "/uploads/13-egyptian-sidr-royal-honey.webp",
+    "images": [],
+    "categories": [
+      "gifts",
+      "immunity",
+      "raw"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-14",
+    "titleAr": "عسل السدر الكشميري الباكستاني",
+    "titleEn": "Pakistani Kashmiri Sidr Honey",
+    "subtitleAr": "السعر للكيلو (1 كجم)",
+    "subtitleEn": "Price per 1 kg",
+    "descAr": "عسل السدر الكشميري الباكستاني طبيعي 100% خام وغير مسخن من مناحل عسل جاد. يتميز بثبات قوامه وعدم تجمده شتاءً.",
+    "descEn": "100% pure raw unheated Pakistani Kashmiri Sidr Honey carefully sourced by Gad Honey.",
+    "priceEgp": 1900,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "سدر كشميري",
+    "badgeEn": "Kashmiri Sidr",
+    "image": "/uploads/14-kashmiri-sidr-honey.webp",
+    "images": [],
+    "categories": [
+      "gifts",
+      "immunity"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-15",
+    "titleAr": "عسل الأعشاب الجبلية الحضرمي اليمني",
+    "titleEn": "Yemeni Hadrami Mountain Herbs Honey",
+    "subtitleAr": "السعر للكيلو (1 كجم)",
+    "subtitleEn": "Price per 1 kg",
+    "descAr": "عسل الأعشاب الجبلية الحضرمي اليمني طبيعي 100% خام وغير مسخن من مناحل عسل جاد. يتميز بثبات قوامه وعدم تجمده شتاءً.",
+    "descEn": "100% pure raw unheated Yemeni Hadrami Mountain Herbs Honey carefully sourced by Gad Honey.",
+    "priceEgp": 2600,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "أعشاب حضرمي",
+    "badgeEn": "Hadrami Herbs",
+    "image": "/uploads/15-hadrami-mountain-herbs-honey.webp",
+    "images": [],
+    "categories": [
+      "immunity",
+      "gifts"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-16",
+    "titleAr": "عسل الشمر الحضرمي اليمني",
+    "titleEn": "Yemeni Hadrami Fennel Honey",
+    "subtitleAr": "السعر للكيلو (1 كجم)",
+    "subtitleEn": "Price per 1 kg",
+    "descAr": "عسل الشمر الحضرمي اليمني طبيعي 100% خام وغير مسخن من مناحل عسل جاد. يتميز بثبات قوامه وعدم تجمده شتاءً.",
+    "descEn": "100% pure raw unheated Yemeni Hadrami Fennel Honey carefully sourced by Gad Honey.",
+    "priceEgp": 3600,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "شمر حضرمي",
+    "badgeEn": "Hadrami Fennel",
+    "image": "/uploads/16-hadrami-fennel-honey.webp",
+    "images": [],
+    "categories": [
+      "immunity",
+      "gifts"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-17",
+    "titleAr": "عسل السدر الحضرمي اليمني الملكي",
+    "titleEn": "Yemeni Hadrami Royal Sidr Honey",
+    "subtitleAr": "السعر للكيلو (1 كجم)",
+    "subtitleEn": "Price per 1 kg",
+    "descAr": "عسل السدر الحضرمي اليمني الملكي طبيعي 100% خام وغير مسخن من مناحل عسل جاد. يتميز بثبات قوامه وعدم تجمده شتاءً.",
+    "descEn": "100% pure raw unheated Yemeni Hadrami Royal Sidr Honey carefully sourced by Gad Honey.",
+    "priceEgp": 6500,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "سدر حضرمي ملكي",
+    "badgeEn": "Hadrami Royal Sidr",
+    "image": "/uploads/17-hadrami-sidr-royal-honey.webp",
+    "images": [],
+    "categories": [
+      "gifts",
+      "immunity"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-18",
+    "titleAr": "عسل الصال (الأثل) اليمني",
+    "titleEn": "Yemeni Sal (Athl) Honey",
+    "subtitleAr": "السعر للكيلو (1 كجم)",
+    "subtitleEn": "Price per 1 kg",
+    "descAr": "عسل الصال (الأثل) اليمني طبيعي 100% خام وغير مسخن من مناحل عسل جاد. يتميز بثبات قوامه وعدم تجمده شتاءً.",
+    "descEn": "100% pure raw unheated Yemeni Sal (Athl) Honey carefully sourced by Gad Honey.",
+    "priceEgp": 9000,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "صال يمني نادر",
+    "badgeEn": "Yemeni Sal",
+    "image": "/uploads/18-yemeni-sal-honey.webp",
+    "images": [],
+    "categories": [
+      "gifts",
+      "immunity"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-19",
+    "titleAr": "خلطة الأطفال",
+    "titleEn": "Kids Natural Honey Blend",
+    "subtitleAr": "السعر للكيلو (1 كجم)",
+    "subtitleEn": "Price per 1 kg",
+    "descAr": "خلطة الأطفال — تركيبة طبيعية متوازنة محضرة بأجود أنواع العسل ومكونات النحل الطبيعية.",
+    "descEn": "Kids Natural Honey Blend — balanced natural honey blend crafted with premium hive ingredients.",
+    "priceEgp": 750,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "خلطة الأطفال",
+    "badgeEn": "Kids Blend",
+    "image": "/uploads/19-kids-blend.webp",
+    "images": [],
+    "categories": [
+      "daily",
+      "immunity"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-20",
+    "titleAr": "خلطة الكبار (مناعة - تركيز - تقوية عامة) بعسل نوارة البرسيم",
+    "titleEn": "Adult Wellness Blend (Clover Honey)",
+    "subtitleAr": "السعر للكيلو (1 كجم)",
+    "subtitleEn": "Price per 1 kg",
+    "descAr": "خلطة الكبار (مناعة - تركيز - تقوية عامة) بعسل نوارة البرسيم — تركيبة طبيعية متوازنة محضرة بأجود أنواع العسل ومكونات النحل الطبيعية.",
+    "descEn": "Adult Wellness Blend (Clover Honey) — balanced natural honey blend crafted with premium hive ingredients.",
+    "priceEgp": 850,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "مناعة وتركيز",
+    "badgeEn": "Adult Blend",
+    "image": "/uploads/20-adult-blend-clover.webp",
+    "images": [],
+    "categories": [
+      "immunity",
+      "daily"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-21",
+    "titleAr": "خلطة الكبار (مناعة - تركيز - تقوية عامة) بعسل الأعشاب الطبية",
+    "titleEn": "Adult Wellness Blend (Medicinal Herbs Honey)",
+    "subtitleAr": "السعر للكيلو (1 كجم)",
+    "subtitleEn": "Price per 1 kg",
+    "descAr": "خلطة الكبار (مناعة - تركيز - تقوية عامة) بعسل الأعشاب الطبية — تركيبة طبيعية متوازنة محضرة بأجود أنواع العسل ومكونات النحل الطبيعية.",
+    "descEn": "Adult Wellness Blend (Medicinal Herbs Honey) — balanced natural honey blend crafted with premium hive ingredients.",
+    "priceEgp": 950,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "خلطة أعشاب",
+    "badgeEn": "Herbal Blend",
+    "image": "/uploads/21-adult-blend-herbs.webp",
+    "images": [],
+    "categories": [
+      "immunity"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-22",
+    "titleAr": "خلطة الكبار (مناعة - تركيز - تقوية عامة) بعسل السدر",
+    "titleEn": "Adult Wellness Blend (Sidr Honey)",
+    "subtitleAr": "السعر للكيلو (1 كجم)",
+    "subtitleEn": "Price per 1 kg",
+    "descAr": "خلطة الكبار (مناعة - تركيز - تقوية عامة) بعسل السدر — تركيبة طبيعية متوازنة محضرة بأجود أنواع العسل ومكونات النحل الطبيعية.",
+    "descEn": "Adult Wellness Blend (Sidr Honey) — balanced natural honey blend crafted with premium hive ingredients.",
+    "priceEgp": 1500,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "خلطة بالسدر",
+    "badgeEn": "Sidr Blend",
+    "image": "/uploads/22-adult-blend-sidr.webp",
+    "images": [],
+    "categories": [
+      "immunity",
+      "gifts"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-23",
+    "titleAr": "خلطة الكبار (الرياضيين - المتزوجين - للإنجاب) — خلطة ملكية بعسل نوارة البرسيم",
+    "titleEn": "Royal Vitality Blend (Clover Honey)",
+    "subtitleAr": "السعر للكيلو (1 كجم)",
+    "subtitleEn": "Price per 1 kg",
+    "descAr": "خلطة الكبار (الرياضيين - المتزوجين - للإنجاب) — خلطة ملكية بعسل نوارة البرسيم — تركيبة طبيعية متوازنة محضرة بأجود أنواع العسل ومكونات النحل الطبيعية.",
+    "descEn": "Royal Vitality Blend (Clover Honey) — balanced natural honey blend crafted with premium hive ingredients.",
+    "priceEgp": 1000,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "خلطة ملكية",
+    "badgeEn": "Royal Blend",
+    "image": "/uploads/23-royal-blend-clover.webp",
+    "images": [],
+    "categories": [
+      "immunity",
+      "gifts"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-24",
+    "titleAr": "خلطة الكبار (الرياضيين - المتزوجين - للإنجاب) — خلطة ملكية بعسل السدر",
+    "titleEn": "Royal Vitality Blend (Sidr Honey)",
+    "subtitleAr": "السعر للكيلو (1 كجم)",
+    "subtitleEn": "Price per 1 kg",
+    "descAr": "خلطة الكبار (الرياضيين - المتزوجين - للإنجاب) — خلطة ملكية بعسل السدر — تركيبة طبيعية متوازنة محضرة بأجود أنواع العسل ومكونات النحل الطبيعية.",
+    "descEn": "Royal Vitality Blend (Sidr Honey) — balanced natural honey blend crafted with premium hive ingredients.",
+    "priceEgp": 1650,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "ملكي بالسدر",
+    "badgeEn": "Royal Sidr Blend",
+    "image": "/uploads/24-royal-blend-sidr.webp",
+    "images": [],
+    "categories": [
+      "immunity",
+      "gifts"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-25",
+    "titleAr": "كريم معان سم النحل (30 جرام - تركيز 4%)",
+    "titleEn": "Bee Venom Cream (30g - 4%)",
+    "subtitleAr": "السعر للعبوة",
+    "subtitleEn": "Price per pack",
+    "descAr": "كريم معان سم النحل (30 جرام - تركيز 4%) — منتج عناية طبيعي بتركيبة مركزة من سم النحل.",
+    "descEn": "Bee Venom Cream (30g - 4%) — concentrated natural bee venom care formula.",
+    "priceEgp": 450,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "سم النحل",
+    "badgeEn": "Bee Venom",
+    "image": "/uploads/25-bee-venom-cream.webp",
+    "images": [],
+    "categories": [
+      "immunity"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-26",
+    "titleAr": "قطارة سم النحل (10 مللي)",
+    "titleEn": "Bee Venom Dropper (10ml)",
+    "subtitleAr": "السعر للعبوة",
+    "subtitleEn": "Price per pack",
+    "descAr": "قطارة سم النحل (10 مللي) — منتج عناية طبيعي بتركيبة مركزة من سم النحل.",
+    "descEn": "Bee Venom Dropper (10ml) — concentrated natural bee venom care formula.",
+    "priceEgp": 225,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "قطارة سم النحل",
+    "badgeEn": "Venom Dropper",
+    "image": "/uploads/26-bee-venom-dropper.webp",
+    "images": [],
+    "categories": [
+      "immunity"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-27",
+    "titleAr": "غذاء الملكات البلدي",
+    "titleEn": "Local Fresh Royal Jelly",
+    "subtitleAr": "السعر بالجرام",
+    "subtitleEn": "Price per gram",
+    "descAr": "غذاء الملكات البلدي طازج ونقي 100% من منتجات خلية النحل الطبيعية.",
+    "descEn": "100% pure fresh Local Fresh Royal Jelly harvested straight from natural hives.",
+    "priceEgp": 25,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "غذاء ملكات",
+    "badgeEn": "Royal Jelly",
+    "image": "/uploads/27-royal-jelly.webp",
+    "images": [],
+    "categories": [
+      "raw",
+      "immunity"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-28",
+    "titleAr": "صمغ النحل (البروبوليس)",
+    "titleEn": "Natural Bee Propolis",
+    "subtitleAr": "السعر بالجرام",
+    "subtitleEn": "Price per gram",
+    "descAr": "صمغ النحل (البروبوليس) طازج ونقي 100% من منتجات خلية النحل الطبيعية.",
+    "descEn": "100% pure fresh Natural Bee Propolis harvested straight from natural hives.",
+    "priceEgp": 15,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "صمغ النحل",
+    "badgeEn": "Propolis",
+    "image": "/uploads/28-propolis.webp",
+    "images": [],
+    "categories": [
+      "raw",
+      "immunity"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-29",
+    "titleAr": "طلع النخل (النفضة الأولى)",
+    "titleEn": "Date Palm Pollen (First Harvest)",
+    "subtitleAr": "السعر بالجرام",
+    "subtitleEn": "Price per gram",
+    "descAr": "طلع النخل (النفضة الأولى) طازج ونقي 100% من منتجات خلية النحل الطبيعية.",
+    "descEn": "100% pure fresh Date Palm Pollen (First Harvest) harvested straight from natural hives.",
+    "priceEgp": 5,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "طلع النخل",
+    "badgeEn": "Palm Pollen",
+    "image": "/uploads/29-date-palm-pollen.webp",
+    "images": [],
+    "categories": [
+      "raw",
+      "immunity"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-30",
+    "titleAr": "الجيلسنج",
+    "titleEn": "Natural Ginseng",
+    "subtitleAr": "السعر بالجرام",
+    "subtitleEn": "Price per gram",
+    "descAr": "الجيلسنج طازج ونقي 100% من منتجات خلية النحل الطبيعية.",
+    "descEn": "100% pure fresh Natural Ginseng harvested straight from natural hives.",
+    "priceEgp": 15,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "جيلسنج طبيعي",
+    "badgeEn": "Ginseng",
+    "image": "/uploads/30-ginseng.webp",
+    "images": [],
+    "categories": [
+      "immunity",
+      "raw"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-31",
+    "titleAr": "حبوب اللقاح البلدي",
+    "titleEn": "Local Bee Pollen",
+    "subtitleAr": "السعر بالجرام",
+    "subtitleEn": "Price per gram",
+    "descAr": "حبوب اللقاح البلدي طازج ونقي 100% من منتجات خلية النحل الطبيعية.",
+    "descEn": "100% pure fresh Local Bee Pollen harvested straight from natural hives.",
+    "priceEgp": 3,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "حبوب اللقاح",
+    "badgeEn": "Bee Pollen",
+    "image": "/uploads/31-bee-pollen.webp",
+    "images": [],
+    "categories": [
+      "raw",
+      "immunity"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-32",
+    "titleAr": "حبوب اللقاح (خبز النحل الليون)",
+    "titleEn": "Bee Bread (Fermented Pollen)",
+    "subtitleAr": "السعر بالجرام",
+    "subtitleEn": "Price per gram",
+    "descAr": "حبوب اللقاح (خبز النحل الليون) طازج ونقي 100% من منتجات خلية النحل الطبيعية.",
+    "descEn": "100% pure fresh Bee Bread (Fermented Pollen) harvested straight from natural hives.",
+    "priceEgp": 6,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "خبز النحل",
+    "badgeEn": "Bee Bread",
+    "image": "/uploads/32-bee-bread-pollen.webp",
+    "images": [],
+    "categories": [
+      "raw",
+      "immunity"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-33",
+    "titleAr": "عين جمل",
+    "titleEn": "Walnuts",
+    "subtitleAr": "السعر للكيلو (1 كجم)",
+    "subtitleEn": "Price per 1 kg",
+    "descAr": "عين جمل مختارة بعناية وجودة عالية للاستخدام اليومي أو الإضافة مع العسل.",
+    "descEn": "Carefully selected premium Walnuts, ideal alone or paired with raw honey.",
+    "priceEgp": 850,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "مكسرات فاخرة",
+    "badgeEn": "Premium Nuts",
+    "image": "/uploads/33-walnuts.webp",
+    "images": [],
+    "categories": [
+      "daily",
+      "gifts"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-34",
+    "titleAr": "لوز محمص",
+    "titleEn": "Roasted Almonds",
+    "subtitleAr": "السعر للكيلو (1 كجم)",
+    "subtitleEn": "Price per 1 kg",
+    "descAr": "لوز محمص مختارة بعناية وجودة عالية للاستخدام اليومي أو الإضافة مع العسل.",
+    "descEn": "Carefully selected premium Roasted Almonds, ideal alone or paired with raw honey.",
+    "priceEgp": 900,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "لوز محمص",
+    "badgeEn": "Roasted Almonds",
+    "image": "/uploads/34-roasted-almonds.webp",
+    "images": [],
+    "categories": [
+      "daily",
+      "gifts"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-35",
+    "titleAr": "مكاديميا (طعم فانيليا)",
+    "titleEn": "Macadamia Nuts (Vanilla Flavor)",
+    "subtitleAr": "السعر للكيلو (1 كجم)",
+    "subtitleEn": "Price per 1 kg",
+    "descAr": "مكاديميا (طعم فانيليا) مختارة بعناية وجودة عالية للاستخدام اليومي أو الإضافة مع العسل.",
+    "descEn": "Carefully selected premium Macadamia Nuts (Vanilla Flavor), ideal alone or paired with raw honey.",
+    "priceEgp": 900,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "مكاديميا",
+    "badgeEn": "Macadamia",
+    "image": "/uploads/35-macadamia-vanilla.webp",
+    "images": [],
+    "categories": [
+      "gifts",
+      "daily"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-36",
+    "titleAr": "كاجو",
+    "titleEn": "Cashews",
+    "subtitleAr": "السعر للكيلو (1 كجم)",
+    "subtitleEn": "Price per 1 kg",
+    "descAr": "كاجو مختارة بعناية وجودة عالية للاستخدام اليومي أو الإضافة مع العسل.",
+    "descEn": "Carefully selected premium Cashews, ideal alone or paired with raw honey.",
+    "priceEgp": 1100,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "كاجو فاخر",
+    "badgeEn": "Cashews",
+    "image": "/uploads/36-cashew.webp",
+    "images": [],
+    "categories": [
+      "gifts",
+      "daily"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-37",
+    "titleAr": "فستق",
+    "titleEn": "Pistachios",
+    "subtitleAr": "السعر للكيلو (1 كجم)",
+    "subtitleEn": "Price per 1 kg",
+    "descAr": "فستق مختارة بعناية وجودة عالية للاستخدام اليومي أو الإضافة مع العسل.",
+    "descEn": "Carefully selected premium Pistachios, ideal alone or paired with raw honey.",
+    "priceEgp": 1100,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "فستق فاخر",
+    "badgeEn": "Pistachios",
+    "image": "/uploads/37-pistachio.webp",
+    "images": [],
+    "categories": [
+      "gifts",
+      "daily"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-38",
+    "titleAr": "مكسرات مشكلة",
+    "titleEn": "Assorted Mixed Nuts",
+    "subtitleAr": "السعر للكيلو (1 كجم)",
+    "subtitleEn": "Price per 1 kg",
+    "descAr": "مكسرات مشكلة مختارة بعناية وجودة عالية للاستخدام اليومي أو الإضافة مع العسل.",
+    "descEn": "Carefully selected premium Assorted Mixed Nuts, ideal alone or paired with raw honey.",
+    "priceEgp": 950,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "مكسرات مشكلة",
+    "badgeEn": "Mixed Nuts",
+    "image": "/uploads/38-mixed-nuts.webp",
+    "images": [],
+    "categories": [
+      "gifts",
+      "daily"
+    ],
+    "highlightsAr": [
+      "جودة مضمونة من عسل جاد",
+      "تعبئة صحية محكمة تحافظ على النقاء",
+      "دفع عند الاستلام لجميع المحافظات"
+    ],
+    "highlightsEn": [
+      "Gad Honey guaranteed quality",
+      "Hygienically sealed to preserve purity",
+      "Cash on Delivery nationwide"
+    ],
+    "active": true
+  },
+  {
+    "id": "gh-39",
+    "titleAr": "زيت الزيتون اكسترا فرجن مريشي - حموضة 0.8",
+    "titleEn": "Extra Virgin Olive Oil (0.8% Acidity)",
+    "subtitleAr": "نص لتر (350 ج.م) — لتر (700 ج.م)",
+    "subtitleEn": "500ml (350 EGP) / 1 Liter (700 EGP)",
+    "descAr": "زيت الزيتون اكسترا فرجن مريشي - حموضة 0.8 — متوفر بحجم نص لتر (350 ج.م) ولتر كامل (700 ج.م).",
+    "descEn": "Extra Virgin Olive Oil (0.8% Acidity) — available in 500ml (350 EGP) and 1L (700 EGP).",
+    "priceEgp": 350,
+    "stock": 25,
+    "maxStock": 40,
+    "badgeAr": "زيت زيتون بكر",
+    "badgeEn": "Extra Virgin",
+    "image": "/uploads/39-olive-oil.webp",
+    "images": [],
+    "categories": [
+      "daily",
+      "raw"
+    ],
+    "highlightsAr": [
+      "حموضة 0.8% بكر ممتاز",
+      "نص لتر: 350 ج.م",
+      "لتر كامل: 700 ج.م"
+    ],
+    "highlightsEn": [
+      "0.8% acidity extra virgin",
+      "500ml: 350 EGP",
+      "1 Liter: 700 EGP"
+    ],
+    "active": true
+  }
+]

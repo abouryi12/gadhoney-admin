@@ -9,7 +9,8 @@
     "dev:api": "node server.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --port 5174",
-    "backup:data": "node scripts/backup-data.mjs"
+    "backup:data": "node scripts/backup-data.mjs",
+    "import:legacy-products": "node scripts/import-legacy-products.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.468.0",
