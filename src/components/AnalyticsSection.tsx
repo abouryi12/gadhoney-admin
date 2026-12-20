@@ -205,7 +205,7 @@ export default function AnalyticsSection({
   const maxFunnelCount = Math.max(1, ...(funnel?.steps.map((s) => s.count) || [1]));
 
   return (
-    <div className="space-y-6" dir={isAr ? "rtl" : "ltr"}>
+    <div className="analytics-section space-y-6" dir={isAr ? "rtl" : "ltr"}>
       {/* Header & Controls */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
@@ -219,8 +219,8 @@ export default function AnalyticsSection({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-xl border border-[#D9C08B] bg-[#FFFDF7] p-1">
+        <div className="analytics-controls flex flex-wrap items-center gap-2">
+          <div className="analytics-periods inline-flex rounded-xl border border-[#D9C08B] bg-[#FFFDF7] p-1">
             {([7, 30, 90] as const).map((d) => (
               <button
                 key={d}
@@ -279,7 +279,7 @@ export default function AnalyticsSection({
         summary && (
           <>
             {/* 1. Overview & COD Revenue Rules KPIs */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="analytics-kpi-grid grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="admin-card p-4 sm:p-5">
                 <div className="flex items-center justify-between text-xs font-bold text-[#6B1B2A]">
                   <span>{isAr ? "الزوار (جلسات)" : "Visitors (Sessions)"}</span>
@@ -344,7 +344,7 @@ export default function AnalyticsSection({
             </div>
 
             {/* COD Operational Rates Strip */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="analytics-kpi-grid grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="admin-card p-4">
                 <p className="text-xs font-bold text-[#6B1B2A]">
                   {isAr ? "معدل نجاح التسليم" : "Delivery Success Rate"}

@@ -155,3 +155,59 @@
     font-size: 0.875rem;
   }
 }
+
+/* Phone-only analytics layout. Desktop/tablet design begins at 768px unchanged. */
+@media (max-width: 767px) {
+  html,
+  body,
+  #root {
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
+  .analytics-section {
+    min-width: 0;
+    overflow-x: clip;
+  }
+
+  .analytics-section > :first-child {
+    gap: 1rem;
+  }
+
+  .analytics-section h1 {
+    font-size: 1.45rem;
+    line-height: 1.35;
+  }
+
+  .analytics-controls {
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .analytics-periods {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .analytics-periods button {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-inline: 0.45rem;
+    white-space: nowrap;
+  }
+
+  .analytics-controls > button:last-child {
+    grid-column: 1 / -1;
+    justify-content: center;
+    width: 100%;
+  }
+
+  .analytics-kpi-grid .admin-card {
+    min-height: 0;
+  }
+
+  .analytics-section .admin-card {
+    padding: 1rem;
+  }
+}
