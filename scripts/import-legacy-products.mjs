@@ -5,6 +5,26 @@ import { createStoreDb } from "../storeDb.mjs";
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url));
 const projectDir = path.resolve(scriptsDir, "..");
+
+function loadLocalEnv() {
+  const envPath = path.join(projectDir, ".env");
+  if (!fs.existsSync(envPath)) return;
+  for (const line of fs.readFileSync(envPath, "utf8").split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const equalsAt = trimmed.indexOf("=");
+    if (equalsAt === -1) continue;
+    const key = trimmed.slice(0, equalsAt).trim();
+    let value = trimmed.slice(equalsAt + 1).trim();
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+      value = value.slice(1, -1);
+    }
+    if (!(key in process.env)) process.env[key] = value;
+  }
+}
+
+loadLocalEnv();
+
 const seedDir = path.join(scriptsDir, "legacy-products");
 const productsPath = path.join(seedDir, "products.json");
 const sourceUploadsDir = path.join(seedDir, "uploads");
