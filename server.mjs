@@ -98,6 +98,14 @@ function isEgyptianMobile(value) {
   return /^01\d{9}$/.test(value);
 }
 
+function normalizeWhatsAppContact(value) {
+  const digits = String(value || "").replace(/\D/g, "");
+  if (!digits) return "";
+  if (isEgyptianMobile(digits)) return `2${digits}`;
+  if (/^201\d{9}$/.test(digits)) return digits;
+  return null;
+}
+
 function telegramOrderMessage(order) {
   const lines = order.items
     .map((item) => `• ${item.name} × ${item.quantity}`)
@@ -464,8 +472,16 @@ const server = http.createServer(async (req, res) => {
       let nextWhatsapp = current.whatsappNumber;
       if (body.whatsappNumber !== undefined) {
         const rawWa = String(body.whatsappNumber || "").trim();
-        const cleanedWa = rawWa.replace(/[^\d+]/g, "").slice(0, 20);
-        nextWhatsapp = cleanedWa;
+        const normalizedWa = normalizeWhatsAppContact(rawWa);
+        if (normalizedWa === null) {
+          return sendJson(
+            res,
+            400,
+            { error: "اكتب رقم واتساب مصري صحيح يبدأ بـ 01 أو بصيغة 201" },
+            req
+          );
+        }
+        nextWhatsapp = normalizedWa;
       }
 
       let nextFacebook = current.facebookUrl;

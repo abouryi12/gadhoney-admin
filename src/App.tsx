@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   BarChart3,
@@ -170,7 +170,7 @@ export default function App() {
     whatsappNumber: "",
     facebookUrl: "https://www.facebook.com/share/1A68JDmeHz/",
   });
-  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const settingsLoadedRef = useRef(false);
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsMessage, setSettingsMessage] = useState<{
     type: "ok" | "err";
@@ -243,14 +243,14 @@ export default function App() {
       if (!res.ok) throw new Error("API error");
       const json: DashboardStore = await res.json();
       setData(json);
-      if (json.settings && !settingsLoaded) {
+      if (json.settings && !settingsLoadedRef.current) {
         setSettingsForm({
           whatsappNumber: json.settings.whatsappNumber || "",
           facebookUrl:
             json.settings.facebookUrl ||
             "https://www.facebook.com/share/1A68JDmeHz/",
         });
-        setSettingsLoaded(true);
+        settingsLoadedRef.current = true;
       }
       setApiConnected(true);
       setLastSyncedAt(new Date());
@@ -1914,19 +1914,25 @@ export default function App() {
                       onChange={(e) =>
                         setSettingsForm((prev) => ({
                           ...prev,
-                          whatsappNumber: e.target.value,
+                          whatsappNumber: e.target.value.replace(/[^0-9+]/g, "").slice(0, 14),
                         }))
                       }
                       dir="ltr"
-                      placeholder="مثال: 201012345678 (اتركه فارغاً بدون رقم حالياً)"
+                      inputMode="tel"
+                      autoComplete="tel"
+                      placeholder="مثال: 01012345678 أو 201012345678"
                       className="w-full px-3.5 py-2.5 rounded-xl border border-[#D9C08B] bg-white text-sm text-[#1F4D2B] focus:outline-none focus:border-[#1F4D2B]"
                     />
                     <p className="text-xs font-medium text-[#6B1B2A] mt-1.5">
-                      عند ترك الحقل فارغاً سيظهر زر الواتساب بدون تحويل لرقم حالياً (قريباً)، وعند كتابة الرقم بصيغة دولية مثل{" "}
+                      اكتب رقم مصر المحلي مثل{" "}
+                      <span dir="ltr" className="font-bold">
+                        01012345678
+                      </span>{" "}
+                      أو الدولي مثل{" "}
                       <span dir="ltr" className="font-bold">
                         2010xxxxxxxx
                       </span>{" "}
-                      سيتم التحويل إليه مباشرة.
+                      وسيتم تحويله تلقائيًا لزر واتساب صحيح.
                     </p>
                   </div>
 
