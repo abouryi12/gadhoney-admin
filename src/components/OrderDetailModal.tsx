@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { X, MessageCircle, MapPin, Trash2, Clock, UserRound, PackageCheck } from "lucide-react";
-import { Order, OrderStatus } from "../types";
+import { Order, OrderStatus, ORDER_STATUS_TRANSITIONS } from "../types";
 
 interface OrderDetailModalProps {
   order: Order | null;
@@ -8,15 +8,6 @@ interface OrderDetailModalProps {
   onUpdateStatus: (orderId: string, status: OrderStatus, note?: string) => Promise<void>;
   onDelete: (orderId: string) => Promise<void>;
 }
-
-const STATUSES: OrderStatus[] = [
-  "قيد التجهيز",
-  "تم التأكيد",
-  "تم الشحن",
-  "تم التسليم",
-  "مرتجع",
-  "ملغي",
-];
 
 export default function OrderDetailModal({
   order,
@@ -26,7 +17,7 @@ export default function OrderDetailModal({
 }: OrderDetailModalProps) {
   const [statusNote, setStatusNote] = useState("");
   const [updatingStatus, setUpdatingStatus] = useState(false);
-  const [selectedStatus, setSelectedStatus] = useState<OrderStatus>("قيد التجهيز");
+  const [selectedStatus, setSelectedStatus] = useState<OrderStatus>("طلب جديد");
 
   useEffect(() => {
     if (order) {
@@ -159,7 +150,7 @@ export default function OrderDetailModal({
                   onChange={(e) => setSelectedStatus(e.target.value as OrderStatus)}
                   className="w-full sm:w-auto px-3 py-2.5 rounded-xl border border-[#E6D5AD] bg-white text-sm font-bold text-[#1F4D2B] focus:outline-none focus:border-[#1F4D2B]"
                 >
-                  {STATUSES.map((s) => (
+                  {[order.status, ...(ORDER_STATUS_TRANSITIONS[order.status] || [])].map((s) => (
                     <option key={s} value={s}>
                       {s}
                     </option>
@@ -191,6 +182,11 @@ export default function OrderDetailModal({
               placeholder="ملاحظة اختيارية للتحديث (مثال: تم التأكيد هاتفياً)"
               className="w-full px-3 py-2.5 rounded-xl border border-[#E6D5AD] bg-white text-sm text-[#1F4D2B] focus:outline-none focus:border-[#1F4D2B]"
             />
+            {selectedStatus !== order.status && ["ملغي", "مرتجع"].includes(selectedStatus) && (
+              <p className="text-xs font-bold text-[#6B1B2A] bg-[#FDF0F2] border border-[#6B1B2A]/25 rounded-lg px-3 py-2">
+                سيتم إرجاع كمية المنتجات في هذا الطلب إلى المخزون تلقائياً عند الحفظ.
+              </p>
+            )}
             <div className="flex items-center justify-between gap-3">
               <button
                 type="button"

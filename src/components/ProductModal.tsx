@@ -67,10 +67,12 @@ export default function ProductModal({
   const [active, setActive] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState("");
+  const [saveError, setSaveError] = useState("");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     setUploadError("");
+    setSaveError("");
     if (editingProduct) {
       setTitleAr(editingProduct.titleAr || "");
       setTitleEn(editingProduct.titleEn || "");
@@ -92,8 +94,8 @@ export default function ProductModal({
     } else {
       setTitleAr("");
       setTitleEn("");
-      setSubtitleAr("عسل طبيعي 100%");
-      setSubtitleEn("100% Pure Raw Honey");
+      setSubtitleAr("السعر للكيلو (1 كجم)");
+      setSubtitleEn("Price per 1 kg");
       setDescAr("");
       setDescEn("");
       setPriceEgp("280");
@@ -175,6 +177,7 @@ export default function ProductModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!titleAr.trim()) return;
+    setSaveError("");
     setSaving(true);
     try {
       const parsedHighlightsAr = highlightsArText
@@ -190,8 +193,8 @@ export default function ProductModal({
         id: editingProduct?.id,
         titleAr: titleAr.trim(),
         titleEn: titleEn.trim() || titleAr.trim(),
-        subtitleAr: subtitleAr.trim() || "عسل طبيعي 100%",
-        subtitleEn: subtitleEn.trim() || "100% Pure Honey",
+        subtitleAr: subtitleAr.trim() || "السعر للكيلو (1 كجم)",
+        subtitleEn: subtitleEn.trim() || "Price per 1 kg",
         descAr: descAr.trim() || "منتج عسل طبيعي خام من مناحل عسل جاد.",
         descEn: descEn.trim() || "Pure raw honey product from Gad Honey apiaries.",
         priceEgp: Math.max(1, Math.round(Number(priceEgp) || 0)),
@@ -207,6 +210,8 @@ export default function ProductModal({
         active,
       });
       onClose();
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : "تعذر حفظ المنتج");
     } finally {
       setSaving(false);
     }
@@ -467,6 +472,9 @@ export default function ProductModal({
             <label className="block text-xs font-bold text-[#1F4D2B]">
               الصورة الرئيسية للمنتج
             </label>
+            <p className="text-[11px] font-medium text-[#6B1B2A]/80">
+              يُفضّل رفع صورة مربعة (1:1) — وأي صورة بأبعاد مختلفة سيتم ضبطها تلقائياً داخل مربع الكارت بنفس شكل باقي المنتجات.
+            </p>
             <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center">
               <img
                 src={resolveAdminImageUrl(image, apiBase)}
@@ -575,6 +583,12 @@ export default function ProductModal({
               <p className="text-xs font-bold text-[#6B1B2A]">{uploadError}</p>
             )}
           </div>
+
+          {saveError && (
+            <div className="rounded-xl border border-[#6B1B2A]/40 bg-[#FDF0F2] px-4 py-2.5 text-xs font-bold text-[#6B1B2A]">
+              {saveError}
+            </div>
+          )}
 
           <div className="flex justify-end gap-3 pt-4 border-t border-[#E6D5AD]">
             <button

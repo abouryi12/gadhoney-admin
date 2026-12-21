@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { createAnalyticsDb } from "./analyticsDb.mjs";
 import { createStoreDb } from "./storeDb.mjs";
+import { createTelegramAdminBot } from "./telegramBot.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -41,15 +42,34 @@ const UPLOADS_DIR = path.join(DATA_DIR, "uploads");
 const DATA_FILE = path.join(DATA_DIR, "store.json");
 const PORT = Number(process.env.API_PORT || 4000);
 const ORDER_STATUSES = [
-  "قيد التجهيز",
+  "طلب جديد",
   "تم التأكيد",
   "تم الشحن",
   "تم التسليم",
   "مرتجع",
   "ملغي",
 ];
+const RELEASED_ORDER_STATUSES = new Set(["ملغي", "مرتجع"]);
+const ORDER_STATUS_TRANSITIONS = {
+  "طلب جديد": ["تم التأكيد", "تم الشحن", "تم التسليم", "ملغي"],
+  "تم التأكيد": ["طلب جديد", "تم الشحن", "تم التسليم", "ملغي"],
+  "تم الشحن": ["تم التسليم", "مرتجع", "ملغي"],
+  "تم التسليم": ["مرتجع"],
+  "مرتجع": ["طلب جديد"],
+  "ملغي": ["طلب جديد"],
+};
+
+function normalizeOrderStatus(status) {
+  return status === "قيد التجهيز" ? "طلب جديد" : status;
+}
 const TELEGRAM_BOT_TOKEN = String(process.env.TELEGRAM_BOT_TOKEN || "").trim();
 const TELEGRAM_CHAT_ID = String(process.env.TELEGRAM_CHAT_ID || "").trim();
+const TELEGRAM_ALLOWED_CHAT_IDS = String(process.env.TELEGRAM_ALLOWED_CHAT_IDS || "")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
+const TELEGRAM_BOT_POLLING = String(process.env.TELEGRAM_BOT_POLLING || "").toLowerCase() === "true";
+const TELEGRAM_TIMEZONE = String(process.env.TELEGRAM_TIMEZONE || "Africa/Cairo").trim();
 const ADMIN_APP_URL = String(process.env.ADMIN_APP_URL || "").trim().replace(/\/+$/, "");
 
 // Auth configuration: fail closed in production if not configured
@@ -106,64 +126,138 @@ function normalizeWhatsAppContact(value) {
   return null;
 }
 
-function telegramOrderMessage(order) {
-  const lines = order.items
-    .map((item) => `• ${item.name} × ${item.quantity}`)
-    .join("\n");
-  return [
-    "🛒 طلب جديد — عسل جاد",
-    `رقم الطلب: ${order.orderNumber}`,
-    `العميل: ${order.fullName}`,
-    `واتساب: ${order.whatsapp}`,
-    `المحافظة: ${order.governorate}`,
-    `العنوان: ${order.address}`,
-    "",
-    "المنتجات:",
-    lines,
-    "",
-    `الإجمالي عند الاستلام: ${order.totalEgp.toLocaleString("en-US")} ج.م`,
-  ].join("\n");
-}
-
-async function notifyTelegramOfNewOrder(order) {
-  if (!TELEGRAM_BOT_TOKEN || !TELEGRAM_CHAT_ID) return;
-
-  const buttons = [];
-  if (ADMIN_APP_URL) {
-    buttons.push([
-      {
-        text: "فتح لوحة الأدمن",
-        url: ADMIN_APP_URL,
-      },
-    ]);
-  }
-  if (isEgyptianMobile(order.whatsapp)) {
-    buttons.push([
-      {
-        text: "مراسلة العميل على واتساب",
-        url: `https://wa.me/20${order.whatsapp.slice(1)}`,
-      },
-    ]);
-  }
-
+function isValidProfileImageUrl(value) {
+  const trimmed = String(value || "").trim();
+  if (!trimmed) return true;
+  if (/^\/uploads\/[a-zA-Z0-9._-]+$/.test(trimmed)) return true;
   try {
-    const response = await fetch(
-      `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          chat_id: TELEGRAM_CHAT_ID,
-          text: telegramOrderMessage(order),
-          ...(buttons.length ? { reply_markup: { inline_keyboard: buttons } } : {}),
-        }),
-      }
-    );
-    if (!response.ok) console.error("Telegram order notification failed:", response.status);
-  } catch (error) {
-    console.error("Telegram order notification error:", error instanceof Error ? error.message : error);
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
   }
 }
+
+function applyOrderStatusUpdate(orderId, nextStatus, rawNote) {
+  const store = readStore();
+  const idx = store.orders.findIndex((o) => o.id === orderId);
+  if (idx === -1) return { status: 404, error: "Order not found" };
+
+  const currentOrder = store.orders[idx];
+  const normalizedNext = normalizeOrderStatus(nextStatus);
+  if (!ORDER_STATUSES.includes(normalizedNext)) {
+    return { status: 400, error: "Invalid order status" };
+  }
+
+  const nowIso = new Date().toISOString();
+  const prevStatus = normalizeOrderStatus(currentOrder.status);
+  if (normalizedNext !== prevStatus) {
+    const allowedNext = ORDER_STATUS_TRANSITIONS[prevStatus] || [];
+    if (!allowedNext.includes(normalizedNext)) {
+      return {
+        status: 400,
+        error: `لا يمكن تغيير حالة الطلب من «${prevStatus}» إلى «${normalizedNext}» مباشرة`,
+      };
+    }
+  }
+
+  const history = Array.isArray(currentOrder.statusHistory)
+    ? [...currentOrder.statusHistory]
+    : [
+        {
+          previousStatus: null,
+          newStatus: prevStatus,
+          timestamp: currentOrder.createdAt || nowIso,
+          note: "حالة ابتدائية محفوظة قبل إضافة سجل التغييرات",
+        },
+      ];
+
+  const adminNote =
+    typeof rawNote === "string" && rawNote.trim()
+      ? rawNote.trim().slice(0, 300)
+      : undefined;
+
+  if (normalizedNext !== prevStatus || adminNote) {
+    history.push({
+      previousStatus: prevStatus,
+      newStatus: normalizedNext,
+      timestamp: nowIso,
+      ...(adminNote ? { note: adminNote } : {}),
+    });
+  }
+
+  // Restore or re-deduct stock idempotently when moving across active <-> cancelled/returned
+  const wasReleased = RELEASED_ORDER_STATUSES.has(prevStatus);
+  const isNowReleased = RELEASED_ORDER_STATUSES.has(normalizedNext);
+  let stockRestored = Boolean(currentOrder.stockRestored);
+  let stockChangedNote = "";
+
+  if (!wasReleased && isNowReleased && !stockRestored) {
+    for (const item of currentOrder.items || []) {
+      const prod = store.products.find((p) => String(p.id) === String(item.id));
+      if (prod) {
+        const qty = Math.max(0, Math.floor(Number(item.quantity) || 0));
+        prod.stock = Math.max(0, Math.floor(Number(prod.stock) || 0) + qty);
+      }
+    }
+    stockRestored = true;
+    stockChangedNote = "تم إرجاع الكمية للمخزون تلقائياً";
+  } else if (wasReleased && !isNowReleased && stockRestored) {
+    for (const item of currentOrder.items || []) {
+      const prod = store.products.find((p) => String(p.id) === String(item.id));
+      if (prod) {
+        const qty = Math.max(0, Math.floor(Number(item.quantity) || 0));
+        prod.stock = Math.max(0, Math.floor(Number(prod.stock) || 0) - qty);
+      }
+    }
+    stockRestored = false;
+    stockChangedNote = "تم خصم الكمية من المخزون مجدداً";
+  }
+
+  store.orders[idx] = {
+    ...currentOrder,
+    status: normalizedNext,
+    statusHistory: history,
+    stockRestored,
+    updatedAt: nowIso,
+  };
+  addActivity(
+    store,
+    `تم تحديث حالة الطلب ${store.orders[idx].orderNumber} إلى «${normalizedNext}»${stockChangedNote ? ` • ${stockChangedNote}` : ""}`
+  );
+  writeStore(store);
+
+  if (normalizedNext !== prevStatus) {
+    analyticsDb.recordServerEvent({
+      eventName: "order_status_changed",
+      sessionId: currentOrder.sessionId,
+      path: "/admin/orders",
+      metadata: {
+        orderId: currentOrder.id,
+        orderNumber: currentOrder.orderNumber,
+        previousStatus: prevStatus,
+        newStatus: normalizedNext,
+        totalEgp: currentOrder.totalEgp,
+      },
+      createdAt: nowIso,
+    });
+  }
+
+  return { status: 200, order: store.orders[idx], stockChangedNote };
+}
+
+const telegramBot = createTelegramAdminBot({
+  botToken: TELEGRAM_BOT_TOKEN,
+  primaryChatId: TELEGRAM_CHAT_ID,
+  allowedChatIds: TELEGRAM_ALLOWED_CHAT_IDS,
+  adminAppUrl: ADMIN_APP_URL,
+  pollingEnabled: TELEGRAM_BOT_POLLING,
+  timeZone: TELEGRAM_TIMEZONE,
+  readStore,
+  analyticsDb,
+  orderStatusTransitions: ORDER_STATUS_TRANSITIONS,
+  updateOrderStatus: applyOrderStatusUpdate,
+});
 
 const DEFAULT_CONTACT_SETTINGS = {
   whatsappNumber: "",
@@ -198,7 +292,13 @@ function ensureStore() {
 
 function readStore() {
   ensureStore();
-  return storeDb.readStore();
+  const store = storeDb.readStore();
+  if (Array.isArray(store.orders)) {
+    store.orders = store.orders.map((order) =>
+      order && order.status === "قيد التجهيز" ? { ...order, status: "طلب جديد" } : order
+    );
+  }
+  return store;
 }
 
 function writeStore(data) {
@@ -328,7 +428,7 @@ function addActivity(store, text) {
     timeLabel: "الآن",
     createdAt: new Date().toISOString(),
   });
-  store.activities = store.activities.slice(0, 20);
+  store.activities = store.activities.slice(0, 25);
 }
 
 const server = http.createServer(async (req, res) => {
@@ -708,7 +808,9 @@ const server = http.createServer(async (req, res) => {
       // Prevent duplicate submission if same idempotencyKey/orderNumber already exists
       if (idempotencyKey) {
         const existingDup = store.orders.find(
-          (o) => o.idempotencyKey === idempotencyKey || o.orderNumber === clientOrderNumber
+          (o) =>
+            o.idempotencyKey === idempotencyKey ||
+            (Boolean(clientOrderNumber) && o.orderNumber === clientOrderNumber)
         );
         if (existingDup) {
           return sendJson(res, 200, {
@@ -743,11 +845,11 @@ const server = http.createServer(async (req, res) => {
         items,
         totalEgp: computedTotalEgp,
         paymentMethod: "الدفع عند الاستلام",
-        status: "قيد التجهيز",
+        status: "طلب جديد",
         statusHistory: [
           {
             previousStatus: null,
-            newStatus: "قيد التجهيز",
+            newStatus: "طلب جديد",
             timestamp: nowIso,
             note: "تم إنشاء الطلب من المتجر (الدفع عند الاستلام)",
           },
@@ -789,7 +891,7 @@ const server = http.createServer(async (req, res) => {
       });
 
       // Notification failures must never prevent a successfully saved order.
-      void notifyTelegramOfNewOrder(newOrder);
+      void telegramBot.notifyNewOrder(newOrder);
 
       return sendJson(res, 201, {
         id: newOrder.id,
@@ -804,72 +906,11 @@ const server = http.createServer(async (req, res) => {
       if (!requireAdmin(req, res)) return;
       const id = decodeURIComponent(pathname.replace("/api/orders/", ""));
       const body = await parseBody(req, 64 * 1024);
-      const store = readStore();
-      const idx = store.orders.findIndex((o) => o.id === id);
-      if (idx === -1) return sendJson(res, 404, { error: "Order not found" }, req);
-
-      const currentOrder = store.orders[idx];
-      const nextStatus = body.status;
-      if (!ORDER_STATUSES.includes(nextStatus)) {
-        return sendJson(res, 400, { error: "Invalid order status" }, req);
+      const result = applyOrderStatusUpdate(id, body.status, body.note);
+      if (result.error) {
+        return sendJson(res, result.status, { error: result.error }, req);
       }
-
-      const nowIso = new Date().toISOString();
-      const prevStatus = currentOrder.status;
-      const history = Array.isArray(currentOrder.statusHistory)
-        ? [...currentOrder.statusHistory]
-        : [
-            {
-              previousStatus: null,
-              newStatus: prevStatus,
-              timestamp: currentOrder.createdAt || nowIso,
-              note: "حالة ابتدائية محفوظة قبل إضافة سجل التغييرات",
-            },
-          ];
-
-      const adminNote =
-        typeof body.note === "string" && body.note.trim()
-          ? body.note.trim().slice(0, 300)
-          : undefined;
-
-      if (nextStatus !== prevStatus || adminNote) {
-        history.push({
-          previousStatus: prevStatus,
-          newStatus: nextStatus,
-          timestamp: nowIso,
-          ...(adminNote ? { note: adminNote } : {}),
-        });
-      }
-
-      store.orders[idx] = {
-        ...currentOrder,
-        status: nextStatus,
-        statusHistory: history,
-        updatedAt: nowIso,
-      };
-      addActivity(
-        store,
-        `تم تحديث حالة الطلب ${store.orders[idx].orderNumber} إلى «${store.orders[idx].status}»`
-      );
-      writeStore(store);
-
-      if (nextStatus !== prevStatus) {
-        analyticsDb.recordServerEvent({
-          eventName: "order_status_changed",
-          sessionId: currentOrder.sessionId,
-          path: "/admin/orders",
-          metadata: {
-            orderId: currentOrder.id,
-            orderNumber: currentOrder.orderNumber,
-            previousStatus: prevStatus,
-            newStatus: nextStatus,
-            totalEgp: currentOrder.totalEgp,
-          },
-          createdAt: nowIso,
-        });
-      }
-
-      return sendJson(res, 200, store.orders[idx], req);
+      return sendJson(res, 200, result.order, req);
     }
 
     if (pathname.startsWith("/api/orders/") && req.method === "DELETE") {
@@ -1021,6 +1062,14 @@ const server = http.createServer(async (req, res) => {
       if (!requireAdmin(req, res)) return;
       const id = decodeURIComponent(pathname.replace("/api/feedback/", ""));
       const body = await parseBody(req, 16 * 1024);
+      if (body.profileImage !== undefined && !isValidProfileImageUrl(body.profileImage)) {
+        return sendJson(
+          res,
+          400,
+          { error: "رابط الصورة يجب أن يبدأ بـ http:// أو https:// أو يكون صورة مرفوعة من لوحة التحكم" },
+          req
+        );
+      }
       const updated = analyticsDb.updateFeedback(id, {
         reviewed: body.reviewed,
         adminNote: body.adminNote,
@@ -1053,10 +1102,12 @@ const server = http.createServer(async (req, res) => {
 ensureStore();
 server.listen(PORT, () => {
   console.log(`Gad Honey API running on http://localhost:${PORT} (data: ${DATA_DIR})`);
+  telegramBot.start();
 });
 
 function shutdown(signal) {
   console.log(`${signal} received. Closing Gad Honey API safely...`);
+  telegramBot.stop();
   server.close(() => {
     try {
       analyticsDb.close();

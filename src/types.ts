@@ -1,10 +1,27 @@
 export type OrderStatus =
-  | "قيد التجهيز"
+  | "طلب جديد"
   | "تم التأكيد"
   | "تم الشحن"
   | "تم التسليم"
   | "مرتجع"
   | "ملغي";
+
+export const ORDER_STATUS_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
+  "طلب جديد": ["تم التأكيد", "تم الشحن", "تم التسليم", "ملغي"],
+  "تم التأكيد": ["طلب جديد", "تم الشحن", "تم التسليم", "ملغي"],
+  "تم الشحن": ["تم التسليم", "مرتجع", "ملغي"],
+  "تم التسليم": ["مرتجع"],
+  "مرتجع": ["طلب جديد"],
+  "ملغي": ["طلب جديد"],
+};
+
+export const NEXT_ORDER_STEP: Partial<
+  Record<OrderStatus, { status: OrderStatus; label: string }>
+> = {
+  "طلب جديد": { status: "تم التأكيد", label: "تأكيد" },
+  "تم التأكيد": { status: "تم الشحن", label: "شحن" },
+  "تم الشحن": { status: "تم التسليم", label: "تم التسليم" },
+};
 
 export type BenefitCategory = "daily" | "immunity" | "gifts" | "raw";
 

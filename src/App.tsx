@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertCircle,
   ArrowLeft,
   BarChart3,
   Boxes,
+  CheckCircle2,
   Download,
   Edit3,
   ExternalLink,
@@ -28,8 +30,10 @@ import {
 import {
   DashboardStore,
   HarvestBatch,
+  NEXT_ORDER_STEP,
   Order,
   OrderStatus,
+  ORDER_STATUS_TRANSITIONS,
   Product,
 } from "./types";
 import ProductModal, { resolveAdminImageUrl } from "./components/ProductModal";
@@ -55,22 +59,13 @@ const STOREFRONT_URL =
   import.meta.env.VITE_STOREFRONT_URL || `http://${CURRENT_HOST}:5173/`;
 
 const ORDER_STATUSES: OrderStatus[] = [
-  "قيد التجهيز",
+  "طلب جديد",
   "تم التأكيد",
   "تم الشحن",
   "تم التسليم",
   "مرتجع",
   "ملغي",
 ];
-
-const ORDER_STATUS_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
-  "قيد التجهيز": ["تم التأكيد", "تم الشحن", "ملغي"],
-  "تم التأكيد": ["قيد التجهيز", "تم الشحن", "ملغي"],
-  "تم الشحن": ["تم التسليم", "مرتجع", "ملغي"],
-  "تم التسليم": ["مرتجع"],
-  "مرتجع": ["قيد التجهيز"],
-  "ملغي": ["قيد التجهيز"],
-};
 
 function getInitials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -187,6 +182,32 @@ export default function App() {
     status: "متاح في المخزن",
   });
 
+  // Floating toast notification state
+  const [toast, setToast] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showToast = (type: "success" | "error", text: string) => {
+    setToast({ type, text });
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 4000);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
   const handleLogout = () => {
     sessionStorage.removeItem("gadAdminToken");
     sessionStorage.removeItem("gadAdminUser");
@@ -272,7 +293,7 @@ export default function App() {
   const pendingOrdersCount = useMemo(
     () =>
       data.orders.filter(
-        (o) => o.status === "قيد التجهيز" || o.status === "تم التأكيد"
+        (o) => o.status === "طلب جديد" || o.status === "تم التأكيد"
       ).length,
     [data.orders]
   );
@@ -299,7 +320,7 @@ export default function App() {
     () =>
       data.orders
         .filter((o) =>
-          ["قيد التجهيز", "تم التأكيد", "تم الشحن"].includes(o.status)
+          ["طلب جديد", "تم التأكيد", "تم الشحن"].includes(o.status)
         )
         .reduce((acc, o) => acc + (o.totalEgp || 0), 0),
     [data.orders]
@@ -397,6 +418,7 @@ export default function App() {
   const handleSaveProduct = async (
     payload: Omit<Product, "id"> & { id?: string }
   ) => {
+    const isEdit = Boolean(payload.id);
     const res = payload.id
       ? await fetch(`${API_BASE}/products/${payload.id}`, {
           method: "PUT",
@@ -410,29 +432,51 @@ export default function App() {
         });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      throw new Error(err.error || "تعذر حفظ المنتج");
+      const msg = err.error || "تعذر حفظ المنتج";
+      showToast("error", msg);
+      throw new Error(msg);
     }
     await fetchDashboard(true);
+    showToast(
+      "success",
+      isEdit
+        ? `تم حفظ تعديلات «${payload.titleAr}» بنجاح`
+        : `تمت إضافة «${payload.titleAr}» للمتجر بنجاح`
+    );
   };
 
   const handleToggleProductActive = async (product: Product) => {
+    const nextActive = product.active === false;
     const res = await fetch(`${API_BASE}/products/${product.id}`, {
       method: "PATCH",
       headers: authHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify({ active: product.active === false }),
+      body: JSON.stringify({ active: nextActive }),
     });
     if (res.ok) {
       await fetchDashboard(true);
+      showToast(
+        "success",
+        nextActive
+          ? `تم إظهار «${product.titleAr}» في المتجر`
+          : `تم إخفاء «${product.titleAr}» عن المتجر`
+      );
+    } else {
+      showToast("error", "تعذر تحديث حالة ظهور المنتج");
     }
   };
 
   const handleDeleteProduct = async (product: Product) => {
     if (!confirm(`هل أنت متأكد من حذف «${product.titleAr}» من المتجر؟`)) return;
-    await fetch(`${API_BASE}/products/${product.id}`, {
+    const res = await fetch(`${API_BASE}/products/${product.id}`, {
       method: "DELETE",
       headers: authHeaders(),
     });
-    await fetchDashboard(true);
+    if (res.ok) {
+      await fetchDashboard(true);
+      showToast("success", `تم حذف «${product.titleAr}» من المتجر`);
+    } else {
+      showToast("error", "تعذر حذف المنتج");
+    }
   };
 
   const handleUpdateStock = async (product: Product, newStock: number) => {
@@ -459,21 +503,36 @@ export default function App() {
       if (selectedOrder && selectedOrder.id === orderId) {
         setSelectedOrder(updatedOrder);
       }
+      const stockSuffix = ["ملغي", "مرتجع"].includes(status)
+        ? " (تم إرجاع الكمية للمخزون)"
+        : "";
+      showToast(
+        "success",
+        `تم تحديث حالة الطلب ${updatedOrder.orderNumber} إلى «${updatedOrder.status}»${stockSuffix}`
+      );
+    } else {
+      const err = await res.json().catch(() => ({}));
+      showToast("error", err.error || "تعذر تحديث حالة الطلب");
     }
     await fetchDashboard(true);
   };
 
   const handleDeleteOrder = async (orderId: string) => {
-    await fetch(`${API_BASE}/orders/${orderId}`, {
+    const res = await fetch(`${API_BASE}/orders/${orderId}`, {
       method: "DELETE",
       headers: authHeaders(),
     });
-    await fetchDashboard(true);
+    if (res.ok) {
+      await fetchDashboard(true);
+      showToast("success", "تم حذف الطلب");
+    } else {
+      showToast("error", "تعذر حذف الطلب");
+    }
   };
 
   const handleAddHarvest = async (e: React.FormEvent) => {
     e.preventDefault();
-    await fetch(`${API_BASE}/harvests`, {
+    const res = await fetch(`${API_BASE}/harvests`, {
       method: "POST",
       headers: authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({
@@ -481,6 +540,10 @@ export default function App() {
         quantityKg: Number(newHarvest.quantityKg) || 25,
       }),
     });
+    if (!res.ok) {
+      showToast("error", "تعذر إضافة دفعة الحصاد");
+      return;
+    }
     setHarvestFormOpen(false);
     setNewHarvest({
       batchCode: "",
@@ -490,14 +553,20 @@ export default function App() {
       status: "متاح في المخزن",
     });
     await fetchDashboard(true);
+    showToast("success", "تمت إضافة دفعة الحصاد بنجاح");
   };
 
   const handleDeleteHarvest = async (id: string) => {
-    await fetch(`${API_BASE}/harvests/${id}`, {
+    const res = await fetch(`${API_BASE}/harvests/${id}`, {
       method: "DELETE",
       headers: authHeaders(),
     });
-    await fetchDashboard(true);
+    if (res.ok) {
+      await fetchDashboard(true);
+      showToast("success", "تم حذف دفعة الحصاد");
+    } else {
+      showToast("error", "تعذر حذف دفعة الحصاد");
+    }
   };
 
   const handleSaveSettings = async (e: React.FormEvent) => {
@@ -1237,68 +1306,83 @@ export default function App() {
                                 {order.totalEgp.toLocaleString("en-US")} ج.م
                               </td>
                               <td className="py-3.5 px-4">
-                                <div className="order-status-menu relative">
-                                  <button
-                                    type="button"
-                                    onClick={(event) => {
-                                      const rect = event.currentTarget.getBoundingClientRect();
-                                      setOpenOrderStatusMenu((current) =>
-                                        current?.id === order.id
-                                          ? null
-                                          : {
-                                              id: order.id,
-                                              top: rect.bottom + 8,
-                                              right: window.innerWidth - rect.right,
-                                            }
-                                      );
-                                    }}
-                                    aria-haspopup="listbox"
-                                    aria-expanded={openOrderStatusMenu?.id === order.id}
-                                    className={`min-w-[122px] inline-flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs sm:text-sm font-bold transition-colors ${
-                                      statusPillClasses(order.status).pill
-                                    }`}
-                                  >
-                                    <span className="flex items-center gap-1.5">
-                                      <span className={`w-1.5 h-1.5 rounded-full ${statusPillClasses(order.status).dot}`} />
-                                      {order.status}
-                                    </span>
-                                    <i className={`fas fa-chevron-down text-[10px] transition-transform ${openOrderStatusMenu?.id === order.id ? "rotate-180" : ""}`} />
-                                  </button>
-
-                                  {openOrderStatusMenu?.id === order.id && (
-                                    <div
-                                      className="order-status-options fixed z-50 min-w-[178px] overflow-hidden rounded-xl border border-[#D9C08B] bg-[#FFFDF7] p-1.5 shadow-xl"
-                                      style={{ top: openOrderStatusMenu.top, right: openOrderStatusMenu.right }}
-                                      role="listbox"
-                                    >
-                                      {[order.status, ...ORDER_STATUS_TRANSITIONS[order.status]].map((status) => {
-                                        const isCurrent = status === order.status;
-                                        const styles = statusPillClasses(status);
-                                        return (
-                                          <button
-                                            key={status}
-                                            type="button"
-                                            role="option"
-                                            aria-selected={isCurrent}
-                                            onClick={() => {
-                                              if (!isCurrent) handleUpdateOrderStatus(order.id, status);
-                                              setOpenOrderStatusMenu(null);
-                                            }}
-                                            className={`w-full flex items-center justify-between gap-3 px-3 py-2 rounded-lg text-start text-xs sm:text-sm font-bold transition-colors ${
-                                              isCurrent
-                                                ? "bg-[#FBF1D9] text-[#1F4D2B]"
-                                                : "text-[#1F4D2B] hover:bg-[#FBF1D9]"
-                                            }`}
-                                          >
-                                            <span className="flex items-center gap-2">
-                                              <span className={`w-2 h-2 rounded-full ${styles.dot}`} />
-                                              {status}
-                                            </span>
-                                            {isCurrent && <i className="fas fa-check text-[#1F4D2B] text-[10px]" />}
-                                          </button>
+                                <div className="flex items-center gap-1.5">
+                                  <div className="order-status-menu relative">
+                                    <button
+                                      type="button"
+                                      onClick={(event) => {
+                                        const rect = event.currentTarget.getBoundingClientRect();
+                                        setOpenOrderStatusMenu((current) =>
+                                          current?.id === order.id
+                                            ? null
+                                            : {
+                                                id: order.id,
+                                                top: rect.bottom + 8,
+                                                right: window.innerWidth - rect.right,
+                                              }
                                         );
-                                      })}
-                                    </div>
+                                      }}
+                                      aria-haspopup="listbox"
+                                      aria-expanded={openOrderStatusMenu?.id === order.id}
+                                      className={`min-w-[116px] inline-flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs sm:text-sm font-bold transition-colors ${
+                                        statusPillClasses(order.status).pill
+                                      }`}
+                                    >
+                                      <span className="flex items-center gap-1.5">
+                                        <span className={`w-1.5 h-1.5 rounded-full ${statusPillClasses(order.status).dot}`} />
+                                        {order.status}
+                                      </span>
+                                      <i className={`fas fa-chevron-down text-[10px] transition-transform ${openOrderStatusMenu?.id === order.id ? "rotate-180" : ""}`} />
+                                    </button>
+
+                                    {openOrderStatusMenu?.id === order.id && (
+                                      <div
+                                        className="order-status-options fixed z-50 min-w-[178px] overflow-hidden rounded-xl border border-[#D9C08B] bg-[#FFFDF7] p-1.5 shadow-xl"
+                                        style={{ top: openOrderStatusMenu.top, right: openOrderStatusMenu.right }}
+                                        role="listbox"
+                                      >
+                                        {[order.status, ...(ORDER_STATUS_TRANSITIONS[order.status] || [])].map((status) => {
+                                          const isCurrent = status === order.status;
+                                          const styles = statusPillClasses(status);
+                                          return (
+                                            <button
+                                              key={status}
+                                              type="button"
+                                              role="option"
+                                              aria-selected={isCurrent}
+                                              onClick={() => {
+                                                if (!isCurrent) handleUpdateOrderStatus(order.id, status);
+                                                setOpenOrderStatusMenu(null);
+                                              }}
+                                              className={`w-full flex items-center justify-between gap-3 px-3 py-2 rounded-lg text-start text-xs sm:text-sm font-bold transition-colors ${
+                                                isCurrent
+                                                  ? "bg-[#FBF1D9] text-[#1F4D2B]"
+                                                  : "text-[#1F4D2B] hover:bg-[#FBF1D9]"
+                                              }`}
+                                            >
+                                              <span className="flex items-center gap-2">
+                                                <span className={`w-2 h-2 rounded-full ${styles.dot}`} />
+                                                {status}
+                                              </span>
+                                              {isCurrent && <i className="fas fa-check text-[#1F4D2B] text-[10px]" />}
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
+                                  </div>
+                                  {NEXT_ORDER_STEP[order.status] && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const next = NEXT_ORDER_STEP[order.status];
+                                        if (next) handleUpdateOrderStatus(order.id, next.status);
+                                      }}
+                                      title={`تحويل مباشر إلى: ${NEXT_ORDER_STEP[order.status]?.status}`}
+                                      className="px-2.5 py-2 rounded-lg bg-[#1F4D2B] hover:bg-[#6B1B2A] text-[#FBF1D9] text-xs font-bold whitespace-nowrap transition-colors"
+                                    >
+                                      {NEXT_ORDER_STEP[order.status]?.label} ←
+                                    </button>
                                   )}
                                 </div>
                               </td>
@@ -2062,6 +2146,34 @@ export default function App() {
         onUpdateStatus={handleUpdateOrderStatus}
         onDelete={handleDeleteOrder}
       />
+
+      {/* Confirmation / Error Toast Popup */}
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed bottom-5 left-1/2 -translate-x-1/2 z-[100] w-[calc(100%-2rem)] max-w-md rounded-2xl border-2 px-4 py-3.5 shadow-2xl flex items-center gap-3 transition-all ${
+            toast.type === "success"
+              ? "bg-[#1F4D2B] border-[#E8A317] text-[#FBF1D9]"
+              : "bg-[#6B1B2A] border-[#E8A317]/70 text-[#FFFDF7]"
+          }`}
+        >
+          {toast.type === "success" ? (
+            <CheckCircle2 className="w-5 h-5 text-[#E8A317] shrink-0" />
+          ) : (
+            <AlertCircle className="w-5 h-5 text-[#FBF1D9] shrink-0" />
+          )}
+          <span className="text-sm font-bold flex-1 leading-snug">{toast.text}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            aria-label="إغلاق الإشعار"
+            className="p-1 rounded-lg hover:bg-white/15 shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

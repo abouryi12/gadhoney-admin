@@ -403,8 +403,15 @@ export function createAnalyticsDb(dataDir, filename = "analytics.db") {
       params.push(displayName.trim().slice(0, 80));
     }
     if (typeof profileImage === "string") {
-      updates.push("profile_image = ?");
-      params.push(profileImage.trim().slice(0, 500));
+      const trimmedImage = profileImage.trim().slice(0, 500);
+      const isSafeImage =
+        !trimmedImage ||
+        /^\/uploads\/[a-zA-Z0-9._-]+$/.test(trimmedImage) ||
+        /^https?:\/\//i.test(trimmedImage);
+      if (isSafeImage) {
+        updates.push("profile_image = ?");
+        params.push(trimmedImage);
+      }
     }
     params.push(id);
     db.prepare(`UPDATE customer_feedback SET ${updates.join(", ")} WHERE id = ?`).run(...params);
@@ -445,7 +452,9 @@ export function createAnalyticsDb(dataDir, filename = "analytics.db") {
     });
 
     const submittedOrders = periodOrders.length;
-    const preparingOrders = periodOrders.filter((o) => o.status === "قيد التجهيز").length;
+    const preparingOrders = periodOrders.filter((o) =>
+      ["طلب جديد", "قيد التجهيز"].includes(o.status)
+    ).length;
     const confirmedOnlyOrders = periodOrders.filter((o) => o.status === "تم التأكيد").length;
     const confirmedOrBeyondOrders = periodOrders.filter((o) =>
       ["تم التأكيد", "تم الشحن", "تم التسليم"].includes(o.status)
@@ -465,9 +474,9 @@ export function createAnalyticsDb(dataDir, filename = "analytics.db") {
       0
     );
 
-    // Pipeline value = preparing + confirmed + shipped (undelivered)
+    // Pipeline value = new + preparing(legacy) + confirmed + shipped (undelivered)
     const pipelineValueEgp = periodOrders
-      .filter((o) => ["قيد التجهيز", "تم التأكيد", "تم الشحن"].includes(o.status))
+      .filter((o) => ["طلب جديد", "قيد التجهيز", "تم التأكيد", "تم الشحن"].includes(o.status))
       .reduce((sum, o) => sum + (Number(o.totalEgp) || 0), 0);
 
     const cancelledOrReturnedValueEgp = periodOrders
@@ -565,7 +574,7 @@ export function createAnalyticsDb(dataDir, filename = "analytics.db") {
         .filter((o) => o.status === "تم التسليم")
         .reduce((s, o) => s + (Number(o.totalEgp) || 0), 0);
       const pipelineRev = dayOrders
-        .filter((o) => ["قيد التجهيز", "تم التأكيد", "تم الشحن"].includes(o.status))
+        .filter((o) => ["طلب جديد", "قيد التجهيز", "تم التأكيد", "تم الشحن"].includes(o.status))
         .reduce((s, o) => s + (Number(o.totalEgp) || 0), 0);
       dailySeries.push({
         date: dayKey,
