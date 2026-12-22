@@ -39,6 +39,14 @@ import {
 import ProductModal, { resolveAdminImageUrl } from "./components/ProductModal";
 import OrderDetailModal from "./components/OrderDetailModal";
 import AnalyticsSection from "./components/AnalyticsSection";
+import {
+  AdminAuthError,
+  adminFetch,
+  csvRow,
+  isAllowedFacebookUrl,
+  resolveApiBase,
+  resolveStorefrontUrl,
+} from "./security";
 
 type NavSection =
   | "overview"
@@ -51,12 +59,31 @@ type NavSection =
   | "reports"
   | "settings";
 
-const CURRENT_HOST = typeof window !== "undefined" ? window.location.hostname : "localhost";
-const API_BASE = (
-  import.meta.env.VITE_API_BASE || `http://${CURRENT_HOST}:4000/api`
-).replace(/\/+$/, "");
-const STOREFRONT_URL =
-  import.meta.env.VITE_STOREFRONT_URL || `http://${CURRENT_HOST}:5173/`;
+const API_CONFIG = resolveApiBase(import.meta.env.VITE_API_BASE);
+const API_BASE = API_CONFIG.base;
+const API_CONFIG_ERROR = API_CONFIG.error;
+const STOREFRONT_URL = resolveStorefrontUrl(import.meta.env.VITE_STOREFRONT_URL);
+const ADMIN_TOKEN_KEY = "gadAdminToken";
+const ADMIN_USER_KEY = "gadAdminUser";
+const ADMIN_TOKEN_EXPIRES_KEY = "gadAdminTokenExpiresAt";
+const ADMIN_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
+
+function readStoredAdminSession(): { token: string; user: string } {
+  try {
+    const token = sessionStorage.getItem(ADMIN_TOKEN_KEY) || "";
+    const user = sessionStorage.getItem(ADMIN_USER_KEY) || "";
+    const expiresAt = Number(sessionStorage.getItem(ADMIN_TOKEN_EXPIRES_KEY) || 0);
+    if (!token || (expiresAt > 0 && Date.now() >= expiresAt)) {
+      sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+      sessionStorage.removeItem(ADMIN_USER_KEY);
+      sessionStorage.removeItem(ADMIN_TOKEN_EXPIRES_KEY);
+      return { token: "", user: "" };
+    }
+    return { token, user };
+  } catch {
+    return { token: "", user: "" };
+  }
+}
 
 const ORDER_STATUSES: OrderStatus[] = [
   "طلب جديد",
@@ -121,13 +148,10 @@ function statusPillClasses(status: OrderStatus) {
 }
 
 export default function App() {
-  const [authToken, setAuthToken] = useState<string>(
-    () => sessionStorage.getItem("gadAdminToken") || ""
-  );
-  const [adminUser, setAdminUser] = useState<string>(
-    () => sessionStorage.getItem("gadAdminUser") || ""
-  );
-  const [loginUsername, setLoginUsername] = useState("admin");
+  const [initialSession] = useState(readStoredAdminSession);
+  const [authToken, setAuthToken] = useState<string>(initialSession.token);
+  const [adminUser, setAdminUser] = useState<string>(initialSession.user);
+  const [loginUsername, setLoginUsername] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [loginError, setLoginError] = useState("");
   const [loginSubmitting, setLoginSubmitting] = useState(false);
@@ -164,6 +188,7 @@ export default function App() {
   const [settingsForm, setSettingsForm] = useState({
     whatsappNumber: "",
     facebookUrl: "https://www.facebook.com/share/1A68JDmeHz/",
+    shippingFeeEgp: "0",
   });
   const settingsLoadedRef = useRef(false);
   const [savingSettings, setSavingSettings] = useState(false);
@@ -208,39 +233,109 @@ export default function App() {
     };
   }, []);
 
-  const handleLogout = () => {
-    sessionStorage.removeItem("gadAdminToken");
-    sessionStorage.removeItem("gadAdminUser");
+  const clearAdminSession = () => {
+    try {
+      sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+      sessionStorage.removeItem(ADMIN_USER_KEY);
+      sessionStorage.removeItem(ADMIN_TOKEN_EXPIRES_KEY);
+    } catch {
+      // Storage may be unavailable; in-memory state is still cleared below.
+    }
     setAuthToken("");
     setAdminUser("");
+    setLoginPassword("");
   };
+
+  const handleLogout = async () => {
+    const tokenToRevoke = authToken;
+    clearAdminSession();
+    if (!tokenToRevoke || !API_BASE) return;
+    try {
+      await fetch(`${API_BASE}/admin/logout`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${tokenToRevoke}` },
+        credentials: "omit",
+        cache: "no-store",
+        referrerPolicy: "no-referrer",
+        keepalive: true,
+      });
+    } catch {
+      // Older servers may not expose logout yet; local session is already gone.
+    }
+  };
+
+  useEffect(() => {
+    if (!authToken) return;
+    let idleTimer = window.setTimeout(clearAdminSession, ADMIN_IDLE_TIMEOUT_MS);
+    const resetIdleTimer = () => {
+      window.clearTimeout(idleTimer);
+      idleTimer = window.setTimeout(clearAdminSession, ADMIN_IDLE_TIMEOUT_MS);
+    };
+    const events: Array<keyof WindowEventMap> = [
+      "pointerdown",
+      "keydown",
+      "touchstart",
+    ];
+    events.forEach((event) =>
+      window.addEventListener(event, resetIdleTimer, { passive: true })
+    );
+    return () => {
+      window.clearTimeout(idleTimer);
+      events.forEach((event) => window.removeEventListener(event, resetIdleTimer));
+    };
+  }, [authToken]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError("");
+    if (API_CONFIG_ERROR || !API_BASE) {
+      setLoginError(API_CONFIG_ERROR || "إعداد الاتصال بالخادم غير آمن.");
+      setLoginPassword("");
+      return;
+    }
     setLoginSubmitting(true);
     try {
       const res = await fetch(`${API_BASE}/admin/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "omit",
+        cache: "no-store",
+        referrerPolicy: "no-referrer",
         body: JSON.stringify({
           username: loginUsername.trim(),
           password: loginPassword,
         }),
       });
       const json = await res.json().catch(() => ({}));
-      if (!res.ok || !json.token) {
+      if (!res.ok || typeof json.token !== "string" || !json.token) {
         setLoginError("بيانات الدخول غير صحيحة أو تعذر الاتصال بالخادم.");
         return;
       }
-      sessionStorage.setItem("gadAdminToken", json.token);
-      sessionStorage.setItem("gadAdminUser", json.username || loginUsername.trim());
+      const username =
+        typeof json.username === "string" && json.username.trim()
+          ? json.username.trim()
+          : loginUsername.trim();
+      const expiresInMs = Number(json.expiresInMs);
+      try {
+        sessionStorage.setItem(ADMIN_TOKEN_KEY, json.token);
+        sessionStorage.setItem(ADMIN_USER_KEY, username);
+        if (Number.isFinite(expiresInMs) && expiresInMs > 0) {
+          sessionStorage.setItem(
+            ADMIN_TOKEN_EXPIRES_KEY,
+            String(Date.now() + expiresInMs)
+          );
+        } else {
+          sessionStorage.removeItem(ADMIN_TOKEN_EXPIRES_KEY);
+        }
+      } catch {
+        // Keep the in-memory session if sessionStorage is unavailable.
+      }
       setAuthToken(json.token);
-      setAdminUser(json.username || loginUsername.trim());
-      setLoginPassword("");
+      setAdminUser(username);
     } catch {
       setLoginError("تعذر الاتصال بالخادم. تأكد من تشغيل server.mjs.");
     } finally {
+      setLoginPassword("");
       setLoginSubmitting(false);
     }
   };
@@ -250,17 +345,31 @@ export default function App() {
     Authorization: `Bearer ${authToken}`,
   });
 
+  const authenticatedFetch = async (
+    url: string,
+    init: RequestInit = {}
+  ): Promise<Response> => {
+    try {
+      return await adminFetch(url, authToken, init, clearAdminSession);
+    } catch (error) {
+      if (error instanceof AdminAuthError) {
+        return new Response(
+          JSON.stringify({ error: "انتهت جلسة الأدمن. سجّل الدخول مرة أخرى." }),
+          {
+            status: error.status,
+            headers: { "Content-Type": "application/json" },
+          }
+        );
+      }
+      throw error;
+    }
+  };
+
   const fetchDashboard = async (silent = false) => {
-    if (!authToken) return;
+    if (!authToken || !API_BASE) return;
     if (!silent) setLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/dashboard`, {
-        headers: { Authorization: `Bearer ${authToken}` },
-      });
-      if (res.status === 401) {
-        handleLogout();
-        return;
-      }
+      const res = await authenticatedFetch(`${API_BASE}/dashboard`);
       if (!res.ok) throw new Error("API error");
       const json: DashboardStore = await res.json();
       setData(json);
@@ -270,6 +379,7 @@ export default function App() {
           facebookUrl:
             json.settings.facebookUrl ||
             "https://www.facebook.com/share/1A68JDmeHz/",
+          shippingFeeEgp: String(json.settings.shippingFeeEgp ?? 0),
         });
         settingsLoadedRef.current = true;
       }
@@ -420,12 +530,12 @@ export default function App() {
   ) => {
     const isEdit = Boolean(payload.id);
     const res = payload.id
-      ? await fetch(`${API_BASE}/products/${payload.id}`, {
+      ? await authenticatedFetch(`${API_BASE}/products/${encodeURIComponent(payload.id)}`, {
           method: "PUT",
           headers: authHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify(payload),
         })
-      : await fetch(`${API_BASE}/products`, {
+      : await authenticatedFetch(`${API_BASE}/products`, {
           method: "POST",
           headers: authHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify(payload),
@@ -447,7 +557,7 @@ export default function App() {
 
   const handleToggleProductActive = async (product: Product) => {
     const nextActive = product.active === false;
-    const res = await fetch(`${API_BASE}/products/${product.id}`, {
+    const res = await authenticatedFetch(`${API_BASE}/products/${encodeURIComponent(product.id)}`, {
       method: "PATCH",
       headers: authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({ active: nextActive }),
@@ -467,7 +577,7 @@ export default function App() {
 
   const handleDeleteProduct = async (product: Product) => {
     if (!confirm(`هل أنت متأكد من حذف «${product.titleAr}» من المتجر؟`)) return;
-    const res = await fetch(`${API_BASE}/products/${product.id}`, {
+    const res = await authenticatedFetch(`${API_BASE}/products/${encodeURIComponent(product.id)}`, {
       method: "DELETE",
       headers: authHeaders(),
     });
@@ -480,7 +590,7 @@ export default function App() {
   };
 
   const handleUpdateStock = async (product: Product, newStock: number) => {
-    await fetch(`${API_BASE}/products/${product.id}`, {
+    await authenticatedFetch(`${API_BASE}/products/${encodeURIComponent(product.id)}`, {
       method: "PATCH",
       headers: authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({ stock: Math.max(0, newStock) }),
@@ -493,7 +603,7 @@ export default function App() {
     status: OrderStatus,
     note?: string
   ) => {
-    const res = await fetch(`${API_BASE}/orders/${orderId}`, {
+    const res = await authenticatedFetch(`${API_BASE}/orders/${encodeURIComponent(orderId)}`, {
       method: "PATCH",
       headers: authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({ status, ...(note ? { note } : {}) }),
@@ -518,7 +628,7 @@ export default function App() {
   };
 
   const handleDeleteOrder = async (orderId: string) => {
-    const res = await fetch(`${API_BASE}/orders/${orderId}`, {
+    const res = await authenticatedFetch(`${API_BASE}/orders/${encodeURIComponent(orderId)}`, {
       method: "DELETE",
       headers: authHeaders(),
     });
@@ -532,7 +642,7 @@ export default function App() {
 
   const handleAddHarvest = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await fetch(`${API_BASE}/harvests`, {
+    const res = await authenticatedFetch(`${API_BASE}/harvests`, {
       method: "POST",
       headers: authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({
@@ -557,7 +667,7 @@ export default function App() {
   };
 
   const handleDeleteHarvest = async (id: string) => {
-    const res = await fetch(`${API_BASE}/harvests/${id}`, {
+    const res = await authenticatedFetch(`${API_BASE}/harvests/${encodeURIComponent(id)}`, {
       method: "DELETE",
       headers: authHeaders(),
     });
@@ -572,21 +682,32 @@ export default function App() {
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     setSettingsMessage(null);
+    if (
+      settingsForm.facebookUrl.trim() &&
+      !isAllowedFacebookUrl(settingsForm.facebookUrl.trim())
+    ) {
+      setSettingsMessage({
+        type: "err",
+        text: "رابط فيسبوك يجب أن يكون HTTPS على facebook.com أو m.me.",
+      });
+      return;
+    }
     setSavingSettings(true);
     try {
-      const res = await fetch(`${API_BASE}/settings`, {
+      const res = await authenticatedFetch(`${API_BASE}/settings`, {
         method: "PUT",
         headers: authHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           whatsappNumber: settingsForm.whatsappNumber.trim(),
           facebookUrl: settingsForm.facebookUrl.trim(),
+          shippingFeeEgp: Number(settingsForm.shippingFeeEgp || 0),
         }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         setSettingsMessage({
           type: "err",
-          text: json.error || "تعذر حفظ إعدادات التواصل",
+          text: json.error || "تعذر حفظ إعدادات المتجر",
         });
         return;
       }
@@ -594,10 +715,11 @@ export default function App() {
         whatsappNumber: json.whatsappNumber || "",
         facebookUrl:
           json.facebookUrl || "https://www.facebook.com/share/1A68JDmeHz/",
+        shippingFeeEgp: String(json.shippingFeeEgp ?? 0),
       });
       setSettingsMessage({
         type: "ok",
-        text: "تم حفظ إعدادات الواتساب وفيسبوك ماسنجر وتحديثها في المتجر.",
+        text: "تم حفظ إعدادات التواصل وتكلفة الشحن وتحديثها في المتجر.",
       });
       await fetchDashboard(true);
     } catch {
@@ -626,13 +748,13 @@ export default function App() {
       o.fullName,
       o.whatsapp,
       o.governorate,
-      `"${(o.address || "").replace(/"/g, '""')}"`,
+      o.address || "",
       o.totalEgp,
       o.status,
       new Date(o.createdAt).toLocaleString("ar-EG"),
     ]);
     const csv =
-      "\uFEFF" + [header.join(","), ...rows.map((r) => r.join(","))].join("\n");
+      "\uFEFF" + [csvRow(header), ...rows.map((r) => csvRow(r))].join("\r\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -693,7 +815,7 @@ export default function App() {
     { id: "customers", label: "العملاء", icon: Users },
     { id: "harvest", label: "الحصاد", icon: Sprout },
     { id: "reports", label: "التقارير", icon: BarChart3 },
-    { id: "settings", label: "إعدادات التواصل", icon: Settings },
+    { id: "settings", label: "إعدادات المتجر", icon: Settings },
   ];
 
   if (!authToken) {
@@ -722,6 +844,9 @@ export default function App() {
               <input
                 type="text"
                 required
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
                 value={loginUsername}
                 onChange={(e) => setLoginUsername(e.target.value)}
                 dir="ltr"
@@ -736,6 +861,7 @@ export default function App() {
               <input
                 type="password"
                 required
+                autoComplete="current-password"
                 value={loginPassword}
                 onChange={(e) => setLoginPassword(e.target.value)}
                 dir="ltr"
@@ -744,15 +870,15 @@ export default function App() {
               />
             </div>
 
-            {loginError && (
+            {(API_CONFIG_ERROR || loginError) && (
               <p className="text-xs font-bold text-[#6B1B2A] bg-[#FDF0F2] border border-[#6B1B2A]/25 rounded-xl px-3 py-2">
-                {loginError}
+                {API_CONFIG_ERROR || loginError}
               </p>
             )}
 
             <button
               type="submit"
-              disabled={loginSubmitting}
+              disabled={loginSubmitting || Boolean(API_CONFIG_ERROR)}
               className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#1F4D2B] hover:bg-[#6B1B2A] text-[#FBF1D9] text-sm font-bold transition-colors"
             >
               <Lock className="w-4 h-4" />
@@ -818,7 +944,7 @@ export default function App() {
           <a
             href={STOREFRONT_URL}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-[15px] font-bold text-[#6B1B2A] hover:bg-[#FBF1D9] hover:text-[#1F4D2B] transition-colors"
           >
             <span className="flex items-center gap-2.5">
@@ -1202,7 +1328,7 @@ export default function App() {
               <AnalyticsSection
                 apiBase={API_BASE}
                 token={authToken}
-                onUnauthorized={handleLogout}
+                onUnauthorized={clearAdminSession}
                 onFeedbackChanged={() => fetchDashboard(true)}
               />
             )}
@@ -1711,15 +1837,23 @@ export default function App() {
 
                 <div className="admin-card overflow-hidden">
                   <div className="overflow-x-auto">
-                    <table className="w-full text-sm">
+                    <table className="w-full min-w-[760px] table-fixed text-sm">
+                      <colgroup>
+                        <col className="w-[22%]" />
+                        <col className="w-[20%]" />
+                        <col className="w-[16%]" />
+                        <col className="w-[12%]" />
+                        <col className="w-[18%]" />
+                        <col className="w-[12%]" />
+                      </colgroup>
                       <thead className="bg-[#FBF1D9] text-[#6B1B2A] text-xs sm:text-sm">
                         <tr>
-                          <th className="py-3.5 px-4 text-start font-bold">العميل</th>
-                          <th className="py-3.5 px-4 text-start font-bold">الواتساب</th>
-                          <th className="py-3.5 px-4 text-start font-bold">المحافظة</th>
-                          <th className="py-3.5 px-4 text-start font-bold">الطلبات</th>
-                          <th className="py-3.5 px-4 text-start font-bold">إجمالي المشتريات</th>
-                          <th className="py-3.5 px-4 text-start font-bold">تواصل</th>
+                          <th className="py-3.5 px-4 text-center align-middle font-bold">العميل</th>
+                          <th className="py-3.5 px-4 text-center align-middle font-bold">الواتساب</th>
+                          <th className="py-3.5 px-4 text-center align-middle font-bold">المحافظة</th>
+                          <th className="py-3.5 px-4 text-center align-middle font-bold">الطلبات</th>
+                          <th className="py-3.5 px-4 text-center align-middle font-bold">إجمالي المشتريات</th>
+                          <th className="py-3.5 px-4 text-center align-middle font-bold">تواصل</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#E6D5AD]">
@@ -1728,29 +1862,29 @@ export default function App() {
                           const wa = digits.startsWith("0") ? `2${digits}` : digits;
                           return (
                             <tr key={c.key} className="hover:bg-[#FBF1D9]/50">
-                              <td className="py-3.5 px-4 font-bold text-[#1F4D2B]">
+                              <td className="py-3.5 px-4 text-center align-middle font-bold text-[#1F4D2B]">
                                 {c.fullName}
                               </td>
                               <td
-                                className="py-3.5 px-4 text-sm font-semibold text-[#6B1B2A]"
+                                className="py-3.5 px-4 text-center align-middle whitespace-nowrap text-sm font-semibold text-[#6B1B2A]"
                                 dir="ltr"
                               >
                                 {c.whatsapp}
                               </td>
-                              <td className="py-3.5 px-4 text-sm font-semibold text-[#1F4D2B]">
+                              <td className="py-3.5 px-4 text-center align-middle whitespace-nowrap text-sm font-semibold text-[#1F4D2B]">
                                 {c.governorate}
                               </td>
-                              <td className="py-3.5 px-4 font-bold tabular-nums">
+                              <td className="py-3.5 px-4 text-center align-middle font-bold tabular-nums">
                                 {c.ordersCount}
                               </td>
-                              <td className="py-3.5 px-4 font-bold text-[#6B1B2A] tabular-nums">
+                              <td className="py-3.5 px-4 text-center align-middle whitespace-nowrap font-bold text-[#6B1B2A] tabular-nums">
                                 {c.totalSpent.toLocaleString("en-US")} ج.م
                               </td>
-                              <td className="py-3.5 px-4">
+                              <td className="py-3.5 px-4 text-center align-middle">
                                 <a
                                   href={`https://wa.me/${wa}`}
                                   target="_blank"
-                                  rel="noreferrer"
+                                  rel="noopener noreferrer"
                                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1F4D2B] text-[#FBF1D9] text-xs font-bold hover:bg-[#B87A14]"
                                 >
                                   <MessageCircle className="w-3.5 h-3.5" />
@@ -1977,10 +2111,10 @@ export default function App() {
               <div className="space-y-5 max-w-2xl">
                 <div>
                   <h1 className="text-2xl sm:text-3xl font-bold text-[#1F4D2B]">
-                    إعدادات أيقونة التواصل
+                    إعدادات المتجر والتواصل
                   </h1>
                   <p className="text-sm font-semibold text-[#6B1B2A] mt-1">
-                    تحكّم في رقم الواتساب ورابط صفحة الفيسبوك (ماسنجر) الظاهرين في أيقونة التواصل بالمتجر
+                    تحكّم في تكلفة الشحن ورقم الواتساب ورابط صفحة الفيسبوك الظاهرين في المتجر
                   </p>
                 </div>
 
@@ -2039,6 +2173,32 @@ export default function App() {
                     />
                   </div>
 
+                  <div>
+                    <label className="block text-sm font-bold text-[#1F4D2B] mb-1.5">
+                      تكلفة الشحن (ج.م)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100000"
+                      step="1"
+                      value={settingsForm.shippingFeeEgp}
+                      onChange={(e) =>
+                        setSettingsForm((prev) => ({
+                          ...prev,
+                          shippingFeeEgp: e.target.value,
+                        }))
+                      }
+                      dir="ltr"
+                      inputMode="decimal"
+                      placeholder="0"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#D9C08B] bg-white text-sm text-[#1F4D2B] focus:outline-none focus:border-[#1F4D2B]"
+                    />
+                    <p className="text-xs font-semibold text-[#6B1B2A] mt-1.5">
+                      اكتب 0 لو الشحن مجاني. أي رقم أكبر من صفر هيظهر للعميل ويتضاف على إجمالي الطلب.
+                    </p>
+                  </div>
+
                   {settingsMessage && (
                     <div
                       className={`px-4 py-3 rounded-xl text-xs sm:text-sm font-bold border ${
@@ -2059,7 +2219,7 @@ export default function App() {
                     >
                       <Save className="w-4 h-4" />
                       <span>
-                        {savingSettings ? "جاري الحفظ..." : "حفظ إعدادات التواصل"}
+                        {savingSettings ? "جاري الحفظ..." : "حفظ إعدادات المتجر"}
                       </span>
                     </button>
                   </div>
@@ -2084,7 +2244,7 @@ export default function App() {
             <a
               href={`${STOREFRONT_URL}tietosuojaseloste`}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="hover:text-[#1F4D2B]"
             >
               السياسات
@@ -2092,7 +2252,7 @@ export default function App() {
             <a
               href={STOREFRONT_URL}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="hover:text-[#1F4D2B]"
             >
               المتجر
@@ -2132,6 +2292,7 @@ export default function App() {
         editingProduct={editingProduct}
         apiBase={API_BASE}
         authToken={authToken}
+        onUnauthorized={clearAdminSession}
         onClose={() => {
           setProductModalOpen(false);
           setEditingProduct(null);

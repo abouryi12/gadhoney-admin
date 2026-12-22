@@ -70,6 +70,8 @@ export interface Order {
   governorate: string;
   address: string;
   items: OrderItem[];
+  subtotalEgp?: number;
+  shippingFeeEgp?: number;
   totalEgp: number;
   paymentMethod: string;
   status: OrderStatus;
@@ -233,6 +235,7 @@ export interface ActivityItem {
 export interface StoreSettings {
   whatsappNumber: string;
   facebookUrl: string;
+  shippingFeeEgp: number;
 }
 
 export interface DashboardStore {

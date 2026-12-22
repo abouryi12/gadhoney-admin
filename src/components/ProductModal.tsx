@@ -1,12 +1,21 @@
 import React, { useEffect, useState } from "react";
 import { X, Upload, Plus, Trash2, Eye, EyeOff } from "lucide-react";
 import { BenefitCategory, Product } from "../types";
+import {
+  adminFetch,
+  IMAGE_UPLOAD_ACCEPT,
+  isAllowedImageReference,
+  normalizeAllowedImageReference,
+  readValidatedImageAsDataUrl,
+  resolveAdminImageUrl as resolveAllowedAdminImageUrl,
+} from "../security";
 
 interface ProductModalProps {
   open: boolean;
   editingProduct: Product | null;
   apiBase: string;
   authToken: string;
+  onUnauthorized?: () => void;
   onClose: () => void;
   onSave: (payload: Omit<Product, "id"> & { id?: string }) => Promise<void>;
 }
@@ -28,15 +37,7 @@ const CATEGORY_OPTIONS: { id: BenefitCategory; label: string }[] = [
 ];
 
 export function resolveAdminImageUrl(image: string, apiBase: string): string {
-  if (!image) return "/gad-honey-logo.png";
-  if (image.startsWith("data:") || image.startsWith("http://") || image.startsWith("https://")) {
-    return image;
-  }
-  if (image.startsWith("/uploads/")) {
-    const origin = apiBase.replace(/\/api\/?$/, "");
-    return `${origin}${image}`;
-  }
-  return image.startsWith("/") ? image : `/${image}`;
+  return resolveAllowedAdminImageUrl(image, apiBase);
 }
 
 export default function ProductModal({
@@ -44,6 +45,7 @@ export default function ProductModal({
   editingProduct,
   apiBase,
   authToken,
+  onUnauthorized,
   onClose,
   onSave,
 }: ProductModalProps) {
@@ -125,22 +127,18 @@ export default function ProductModal({
     setUploadError("");
     setUploading(true);
     try {
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () =>
-          typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("Read error"));
-        reader.onerror = () => reject(new Error("Read error"));
-        reader.readAsDataURL(file);
-      });
+      const dataUrl = await readValidatedImageAsDataUrl(file);
 
-      const res = await fetch(`${apiBase}/upload`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${authToken}`,
+      const res = await adminFetch(
+        `${apiBase}/upload`,
+        authToken,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ filename: file.name, dataUrl }),
         },
-        body: JSON.stringify({ filename: file.name, dataUrl }),
-      });
+        onUnauthorized
+      );
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -149,9 +147,17 @@ export default function ProductModal({
       }
 
       const json = await res.json();
-      return json.url as string;
-    } catch {
-      setUploadError("تعذر رفع الصورة. تأكد أن حجمها أقل من 5 ميجابايت.");
+      if (typeof json.url !== "string" || !isAllowedImageReference(json.url, apiBase)) {
+        setUploadError("أعاد الخادم مسار صورة غير مسموح.");
+        return null;
+      }
+      return json.url;
+    } catch (error) {
+      setUploadError(
+        error instanceof Error
+          ? error.message
+          : "تعذر رفع الصورة. تأكد أن حجمها أقل من 5 ميجابايت."
+      );
       return null;
     } finally {
       setUploading(false);
@@ -189,6 +195,20 @@ export default function ProductModal({
         .map((s) => s.trim())
         .filter(Boolean);
 
+      const normalizedImage = normalizeAllowedImageReference(
+        image.trim() || "hero-banner-1.jpg",
+        apiBase
+      );
+      const normalizedExtraImages = extraImages
+        .map((value) => normalizeAllowedImageReference(value, apiBase))
+        .filter((value): value is string => Boolean(value));
+      if (!normalizedImage || normalizedExtraImages.length !== extraImages.length) {
+        setSaveError(
+          "روابط الصور غير مسموحة. ارفع الصورة أو استخدم مسار /uploads/ أو صورة من نفس نطاق المتجر/API."
+        );
+        return;
+      }
+
       await onSave({
         id: editingProduct?.id,
         titleAr: titleAr.trim(),
@@ -202,8 +222,8 @@ export default function ProductModal({
         maxStock: Math.max(1, Math.floor(Number(maxStock) || 1), Math.floor(Number(stock) || 0)),
         badgeAr: badgeAr.trim() || "طبيعي 100%",
         badgeEn: badgeEn.trim() || "100% Pure",
-        image: image.trim() || "hero-banner-1.jpg",
-        images: extraImages.map((x) => x.trim()).filter(Boolean),
+        image: normalizedImage,
+        images: normalizedExtraImages,
         categories: categories.length > 0 ? categories : ["daily"],
         highlightsAr: parsedHighlightsAr.length > 0 ? parsedHighlightsAr : ["عسل طبيعي 100%"],
         highlightsEn: parsedHighlightsEn.length > 0 ? parsedHighlightsEn : ["100% Pure Honey"],
@@ -499,7 +519,7 @@ export default function ProductModal({
                     value={image}
                     onChange={(e) => setImage(e.target.value)}
                     dir="ltr"
-                    placeholder="مسار الصورة أو رابط https://..."
+                    placeholder="/uploads/... أو اسم صورة محلية"
                     className="flex-grow px-3 py-1.5 rounded-xl border border-[#E6D5AD] bg-white text-xs focus:outline-none focus:border-[#1F4D2B]"
                   />
                   <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E8A317] bg-[#FBF1D9] text-[#1F4D2B] text-xs font-bold cursor-pointer hover:bg-[#E8A317] shrink-0">
@@ -507,7 +527,7 @@ export default function ProductModal({
                     <span>{uploading ? "جاري الرفع..." : "رفع صورة"}</span>
                     <input
                       type="file"
-                      accept="image/*"
+                      accept={IMAGE_UPLOAD_ACCEPT}
                       disabled={uploading}
                       onChange={handleMainImageUpload}
                       className="hidden"
@@ -551,7 +571,7 @@ export default function ProductModal({
                 <span>إضافة</span>
                 <input
                   type="file"
-                  accept="image/*"
+                  accept={IMAGE_UPLOAD_ACCEPT}
                   disabled={uploading}
                   onChange={handleExtraImageUpload}
                   className="hidden"
@@ -563,15 +583,24 @@ export default function ProductModal({
                 value={newExtraImageUrl}
                 onChange={(e) => setNewExtraImageUrl(e.target.value)}
                 dir="ltr"
-                placeholder="أو أضف رابط صورة إضافية..."
+                placeholder="أو أضف مسار /uploads/... لصورة إضافية"
                 className="flex-grow px-3 py-1.5 rounded-xl border border-[#E6D5AD] bg-white text-xs focus:outline-none focus:border-[#1F4D2B]"
               />
               <button
                 type="button"
                 onClick={() => {
-                  const trimmed = newExtraImageUrl.trim();
-                  if (!trimmed) return;
-                  setExtraImages((prev) => [...prev, trimmed]);
+                  const normalized = normalizeAllowedImageReference(
+                    newExtraImageUrl,
+                    apiBase
+                  );
+                  if (!normalized) {
+                    setUploadError(
+                      "رابط الصورة غير مسموح. ارفع الصورة أو استخدم مسار /uploads/."
+                    );
+                    return;
+                  }
+                  setUploadError("");
+                  setExtraImages((prev) => [...prev, normalized]);
                   setNewExtraImageUrl("");
                 }}
                 className="px-3 py-1.5 rounded-xl bg-[#FBF1D9] border border-[#D9C08B] text-xs font-bold text-[#1F4D2B]"

@@ -8,3 +8,5 @@ data/
 # SQLite temporary files
 *.db-wal
 *.db-shm
+
+.muse-backups/

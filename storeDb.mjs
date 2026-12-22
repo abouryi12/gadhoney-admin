@@ -10,18 +10,88 @@ const EMPTY_STORE = {
   settings: {},
 };
 
-function safeArray(value) {
-  return Array.isArray(value) ? value : [];
+const COLLECTIONS = [
+  ["products", "store_products"],
+  ["orders", "store_orders"],
+  ["harvests", "store_harvests"],
+  ["activities", "store_activities"],
+];
+const TABLE_BY_COLLECTION = new Map(COLLECTIONS);
+const MAX_COLLECTION_ITEMS = 100_000;
+const MAX_PAYLOAD_BYTES = 1024 * 1024;
+
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-function safeObject(value) {
-  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+function validateStore(nextStore, { allowMissing = false } = {}) {
+  if (!isPlainObject(nextStore)) {
+    throw new TypeError("Store data must be an object");
+  }
+
+  const store = {};
+  for (const [collection] of COLLECTIONS) {
+    const value = nextStore[collection];
+    if (value === undefined && allowMissing) {
+      store[collection] = [];
+      continue;
+    }
+    if (!Array.isArray(value)) {
+      throw new TypeError(`Store collection "${collection}" must be an array`);
+    }
+    if (value.length > MAX_COLLECTION_ITEMS) {
+      throw new RangeError(`Store collection "${collection}" is too large`);
+    }
+    const ids = new Set();
+    for (const item of value) {
+      if (!isPlainObject(item)) {
+        throw new TypeError(`Store collection "${collection}" contains a non-object record`);
+      }
+      const id = typeof item.id === "string" || typeof item.id === "number"
+        ? String(item.id).trim()
+        : "";
+      if (!id || id.length > 128) {
+        throw new TypeError(`Store collection "${collection}" contains a record without a valid id`);
+      }
+      if (ids.has(id)) {
+        throw new TypeError(`Store collection "${collection}" contains duplicate id "${id}"`);
+      }
+      ids.add(id);
+      const payload = JSON.stringify(item);
+      if (Buffer.byteLength(payload, "utf8") > MAX_PAYLOAD_BYTES) {
+        throw new RangeError(`Store collection "${collection}" contains an oversized record`);
+      }
+    }
+    store[collection] = value;
+  }
+
+  const settings = nextStore.settings;
+  if (settings === undefined && allowMissing) {
+    store.settings = {};
+  } else if (!isPlainObject(settings)) {
+    throw new TypeError('Store "settings" must be an object');
+  } else {
+    if (Buffer.byteLength(JSON.stringify(settings), "utf8") > 64 * 1024) {
+      throw new RangeError('Store "settings" is too large');
+    }
+    store.settings = settings;
+  }
+  return store;
 }
 
 export function createStoreDb(dataDir, { filename = "store.db", legacyJsonFile } = {}) {
-  fs.mkdirSync(dataDir, { recursive: true });
+  if (typeof filename !== "string" || path.basename(filename) !== filename || !filename.endsWith(".db")) {
+    throw new TypeError("Store database filename must be a plain .db filename");
+  }
+  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const dbPath = path.join(dataDir, filename);
   const db = new DatabaseSync(dbPath);
+  try {
+    fs.chmodSync(dataDir, 0o700);
+    if (fs.existsSync(dbPath)) fs.chmodSync(dbPath, 0o600);
+  } catch {
+    // Windows ACLs are managed by the host; POSIX modes are best-effort there.
+  }
 
   db.exec(`
     PRAGMA journal_mode = WAL;
@@ -68,98 +138,173 @@ export function createStoreDb(dataDir, { filename = "store.db", legacyJsonFile }
   `);
 
   const insertRow = (table, item, position, now) => {
-    const id = String(item?.id || `${table}-${position}`);
     db.prepare(
       `INSERT INTO ${table} (id, position, payload_json, updated_at) VALUES (?, ?, ?, ?)`
-    ).run(id, position, JSON.stringify(item), now);
+    ).run(String(item.id), position, JSON.stringify(item), now);
   };
 
-  function writeStore(nextStore) {
-    const store = {
-      products: safeArray(nextStore?.products),
-      orders: safeArray(nextStore?.orders),
-      harvests: safeArray(nextStore?.harvests),
-      activities: safeArray(nextStore?.activities),
-      settings: safeObject(nextStore?.settings),
-    };
+  function writeStoreInTransaction(nextStore) {
+    const store = validateStore(nextStore);
     const now = new Date().toISOString();
-    const collections = [
-      ["store_products", store.products],
-      ["store_orders", store.orders],
-      ["store_harvests", store.harvests],
-      ["store_activities", store.activities],
-    ];
+    for (const [collection, table] of COLLECTIONS) {
+      db.exec(`DELETE FROM ${table}`);
+      store[collection].forEach((item, position) => insertRow(table, item, position, now));
+    }
+    db.prepare(
+      `INSERT INTO store_settings (id, payload_json, updated_at) VALUES (1, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET payload_json = excluded.payload_json, updated_at = excluded.updated_at`
+    ).run(JSON.stringify(store.settings), now);
+    return store;
+  }
 
+  function inTransaction(work) {
     db.exec("BEGIN IMMEDIATE");
     try {
-      for (const [table, items] of collections) {
-        db.exec(`DELETE FROM ${table}`);
-        items.forEach((item, position) => insertRow(table, item, position, now));
-      }
-      db.prepare(
-        `INSERT INTO store_settings (id, payload_json, updated_at) VALUES (1, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET payload_json = excluded.payload_json, updated_at = excluded.updated_at`
-      ).run(JSON.stringify(store.settings), now);
+      const result = work();
       db.exec("COMMIT");
+      return result;
     } catch (error) {
-      db.exec("ROLLBACK");
+      try { db.exec("ROLLBACK"); } catch { /* preserve original error */ }
       throw error;
     }
   }
 
-  function readCollection(table) {
+  function writeStore(nextStore) {
+    // Validate before opening the transaction so a partial/corrupt object can
+    // never erase collections by being coerced to empty arrays.
+    const validated = validateStore(nextStore);
+    return inTransaction(() => writeStoreInTransaction(validated));
+  }
+
+  function parsePayload(payloadJson, label) {
+    let parsed;
+    try {
+      parsed = JSON.parse(payloadJson);
+    } catch {
+      throw new Error(`Corrupt store data in ${label}: invalid JSON`);
+    }
+    if (!isPlainObject(parsed)) {
+      throw new Error(`Corrupt store data in ${label}: expected an object`);
+    }
+    return parsed;
+  }
+
+  function readCollection(collection) {
+    const table = TABLE_BY_COLLECTION.get(collection);
+    if (!table) throw new TypeError(`Unknown store collection "${collection}"`);
     return db
-      .prepare(`SELECT payload_json FROM ${table} ORDER BY position ASC`)
+      .prepare(`SELECT id, payload_json FROM ${table} ORDER BY position ASC`)
       .all()
       .map((row) => {
-        try {
-          return JSON.parse(row.payload_json);
-        } catch {
-          return null;
+        const item = parsePayload(row.payload_json, table);
+        if (String(item.id ?? "") !== String(row.id)) {
+          throw new Error(`Corrupt store data in ${table}: row id does not match payload id`);
         }
-      })
-      .filter(Boolean);
+        return item;
+      });
+  }
+
+  function readSettings() {
+    const row = db.prepare("SELECT payload_json FROM store_settings WHERE id = 1").get();
+    if (!row) return {};
+    return parsePayload(row.payload_json, "store_settings");
+  }
+
+  function readCollections(collections) {
+    const result = {};
+    for (const collection of collections) {
+      result[collection] = collection === "settings"
+        ? readSettings()
+        : readCollection(collection);
+    }
+    return result;
   }
 
   function readStore() {
-    const settingsRow = db.prepare("SELECT payload_json FROM store_settings WHERE id = 1").get();
-    let settings = {};
-    if (settingsRow?.payload_json) {
-      try {
-        settings = safeObject(JSON.parse(settingsRow.payload_json));
-      } catch {
-        settings = {};
-      }
-    }
     return {
-      products: readCollection("store_products"),
-      orders: readCollection("store_orders"),
-      harvests: readCollection("store_harvests"),
-      activities: readCollection("store_activities"),
-      settings,
+      products: readCollection("products"),
+      orders: readCollection("orders"),
+      harvests: readCollection("harvests"),
+      activities: readCollection("activities"),
+      settings: readSettings(),
     };
+  }
+
+  function updateSettings(settings, activity = null) {
+    const validated = validateStore({ ...EMPTY_STORE, settings });
+    return inTransaction(() => {
+      const now = new Date().toISOString();
+      db.prepare(
+        `INSERT INTO store_settings (id, payload_json, updated_at) VALUES (1, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET payload_json = excluded.payload_json, updated_at = excluded.updated_at`
+      ).run(JSON.stringify(validated.settings), now);
+      if (activity) {
+        const validatedActivity = validateStore({
+          ...EMPTY_STORE,
+          activities: [activity],
+        }).activities[0];
+        db.prepare("UPDATE store_activities SET position = position + 1").run();
+        insertRow("store_activities", validatedActivity, 0, now);
+        db.prepare(
+          `DELETE FROM store_activities
+           WHERE id IN (SELECT id FROM store_activities ORDER BY position ASC LIMIT -1 OFFSET 25)`
+        ).run();
+      }
+      return validated.settings;
+    });
   }
 
   const migrated = db
     .prepare("SELECT migration_key FROM store_migrations WHERE migration_key = ?")
     .get("legacy-store-json-v1");
-  const hasRows = db.prepare("SELECT 1 AS found FROM store_products LIMIT 1").get();
+  if (!migrated) {
+    const hasExistingData = COLLECTIONS.some(([, table]) =>
+      db.prepare(`SELECT 1 AS found FROM ${table} LIMIT 1`).get()
+    ) || Boolean(db.prepare("SELECT 1 AS found FROM store_settings LIMIT 1").get());
 
-  if (!migrated && !hasRows && legacyJsonFile && fs.existsSync(legacyJsonFile)) {
-    const legacyBackup = `${legacyJsonFile}.pre-sqlite-${Date.now()}.bak`;
-    fs.copyFileSync(legacyJsonFile, legacyBackup);
-    try {
-      writeStore(JSON.parse(fs.readFileSync(legacyJsonFile, "utf8")));
-    } catch (error) {
-      throw new Error(`Could not migrate legacy store data: ${error.message}`);
+    if (hasExistingData) {
+      // Existing SQLite data always wins. Marking the migration in the same
+      // transaction prevents a later legacy JSON file from replacing it.
+      inTransaction(() => {
+        db.prepare("INSERT INTO store_migrations (migration_key, applied_at) VALUES (?, ?)")
+          .run("legacy-store-json-v1", new Date().toISOString());
+      });
+    } else if (legacyJsonFile && fs.existsSync(legacyJsonFile)) {
+      let legacyStore;
+      try {
+        legacyStore = validateStore(
+          JSON.parse(fs.readFileSync(legacyJsonFile, "utf8")),
+          { allowMissing: true }
+        );
+      } catch (error) {
+        throw new Error(`Could not migrate legacy store data: ${error.message}`);
+      }
+      const legacyBackup = `${legacyJsonFile}.pre-sqlite-${Date.now()}.bak`;
+      fs.copyFileSync(legacyJsonFile, legacyBackup);
+      try { fs.chmodSync(legacyBackup, 0o600); } catch { /* best effort */ }
+      inTransaction(() => {
+        writeStoreInTransaction(legacyStore);
+        db.prepare("INSERT INTO store_migrations (migration_key, applied_at) VALUES (?, ?)")
+          .run("legacy-store-json-v1", new Date().toISOString());
+      });
+    } else {
+      inTransaction(() => {
+        writeStoreInTransaction(EMPTY_STORE);
+        db.prepare("INSERT INTO store_migrations (migration_key, applied_at) VALUES (?, ?)")
+          .run("legacy-store-json-v1", new Date().toISOString());
+      });
     }
-    db.prepare("INSERT INTO store_migrations (migration_key, applied_at) VALUES (?, ?)")
-      .run("legacy-store-json-v1", new Date().toISOString());
-  } else if (!migrated) {
-    if (!hasRows) writeStore(EMPTY_STORE);
-    db.prepare("INSERT INTO store_migrations (migration_key, applied_at) VALUES (?, ?)")
-      .run("legacy-store-json-v1", new Date().toISOString());
   }
 
-  return { dbPath, readStore, writeStore, close: () => db.close() };
+  return {
+    dbPath,
+    readStore,
+    readCollections,
+    readProducts: () => readCollection("products"),
+    readOrders: () => readCollection("orders"),
+    readSettings,
+    writeStore,
+    updateSettings,
+    close: () => db.close(),
+  };
 }

@@ -5,12 +5,14 @@
   "type": "module",
   "scripts": {
     "dev": "node dev.mjs",
-    "dev:vite": "vite --port 5174",
-    "dev:api": "node server.mjs",
+    "dev:vite": "vite --host 127.0.0.1 --port 5174",
+    "dev:api": "node dev.mjs --api-only",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview --port 5174",
+    "preview": "vite preview --host 127.0.0.1 --port 5174",
     "backup:data": "node scripts/backup-data.mjs",
-    "import:legacy-products": "node scripts/import-legacy-products.mjs"
+    "import:legacy-products": "node scripts/import-legacy-products.mjs",
+    "dev:lan": "vite --host 0.0.0.0 --port 5174 --strictPort",
+    "start": "node server.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.468.0",
@@ -25,6 +27,6 @@
     "postcss": "^8.4.49",
     "tailwindcss": "^3.4.15",
     "typescript": "^5.6.3",
-    "vite": "^5.4.11"
+    "vite": "^6.4.6"
   }
 }

@@ -5,9 +5,9 @@
 @layer base {
   html,
   body {
-    font-family: "Inter", "IBM Plex Sans Arabic", system-ui, sans-serif;
+    font-family: "IBM Plex Sans Arabic", "Inter", system-ui, sans-serif;
     background-color: #fbf1d9;
-    color: #1f4d2b;
+    color: #173d22;
     font-size: 15px;
     font-weight: 500;
     -webkit-font-smoothing: antialiased;
@@ -23,6 +23,40 @@
   h4 {
     letter-spacing: 0;
   }
+}
+
+/* Match the storefront readability pass without changing the admin layout. */
+p,
+li,
+label {
+  font-weight: 500;
+}
+
+input,
+select,
+textarea,
+button {
+  font: inherit;
+}
+
+input,
+select,
+textarea {
+  color: #173d22;
+  font-weight: 600;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: rgba(90, 22, 34, 0.82) !important;
+  font-weight: 500;
+  opacity: 1;
+}
+
+.admin-readable td,
+.admin-readable p,
+.admin-readable li {
+  font-weight: 600;
 }
 
 .admin-card {

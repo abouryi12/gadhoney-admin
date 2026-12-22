@@ -130,6 +130,14 @@ export default function OrderDetailModal({
                   </span>
                 </div>
               ))}
+              <div className="px-4 py-2.5 bg-[#FFF7E5] flex items-center justify-between gap-4 text-sm">
+                <span className="font-bold text-[#1F4D2B]">تكلفة الشحن</span>
+                <span className="font-bold text-[#6B1B2A] shrink-0">
+                  {(order.shippingFeeEgp ?? 0) === 0
+                    ? "مجاني"
+                    : `${(order.shippingFeeEgp ?? 0).toLocaleString("en-US")} ج.م`}
+                </span>
+              </div>
               <div className="px-4 py-3.5 bg-[#1F4D2B] flex items-center justify-between gap-4">
                 <span className="font-bold text-sm text-[#FFF7E5]">إجمالي الدفع عند الاستلام</span>
                 <span className="font-bold text-xl text-[#F2B51D] shrink-0">
@@ -165,7 +173,7 @@ export default function OrderDetailModal({
                       `مرحباً ${order.fullName}، بخصوص طلبك رقم ${order.orderNumber} من عسل جاد (Gad Honey) بقيمة ${order.totalEgp} ج.م`
                     )}`}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#1F4D2B] hover:bg-[#15361E] text-[#FBF1D9] text-xs font-bold"
                   >
                     <MessageCircle className="w-3.5 h-3.5" />

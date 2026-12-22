@@ -25,6 +25,13 @@ import {
   AnalyticsTraffic,
   FeedbackSummary,
 } from "../types";
+import {
+  adminFetch,
+  IMAGE_UPLOAD_ACCEPT,
+  isAllowedImageReference,
+  normalizeAllowedImageReference,
+  readValidatedImageAsDataUrl,
+} from "../security";
 
 interface AnalyticsSectionProps {
   apiBase: string;
@@ -74,17 +81,7 @@ export default function AnalyticsSection({
 
   const authFetch = useCallback(
     async (url: string, init?: RequestInit) => {
-      const res = await fetch(url, {
-        ...init,
-        headers: {
-          ...(init?.headers || {}),
-          Authorization: `Bearer ${token}`,
-        },
-      });
-      if (res.status === 401) {
-        onUnauthorized();
-        throw new Error("Unauthorized");
-      }
+      const res = await adminFetch(url, token, init, onUnauthorized);
       if (!res.ok) {
         throw new Error(`HTTP ${res.status}`);
       }
@@ -92,7 +89,6 @@ export default function AnalyticsSection({
     },
     [token, onUnauthorized]
   );
-
   const loadAll = useCallback(async () => {
     setLoading(true);
     setError("");
@@ -110,7 +106,7 @@ export default function AnalyticsSection({
       setTraffic(trafData);
       setFeedback(fbData);
     } catch (err) {
-      if ((err as Error)?.message !== "Unauthorized") {
+      if ((err as Error)?.name !== "AdminAuthError") {
         setError(
           isAr
             ? "تعذر تحميل بيانات التحليلات من السيرفر"
@@ -159,6 +155,17 @@ export default function AnalyticsSection({
 
   const saveFeedbackProfile = async () => {
     if (!profileEditor) return;
+    const normalizedProfileImage = profileEditor.profileImage.trim()
+      ? normalizeAllowedImageReference(profileEditor.profileImage, apiBase)
+      : "";
+    if (profileEditor.profileImage.trim() && !normalizedProfileImage) {
+      setError(
+        isAr
+          ? "رابط صورة البروفايل غير مسموح. ارفع الصورة أو استخدم مسار /uploads/."
+          : "Profile image URL is not allowed. Upload it or use an /uploads/ path."
+      );
+      return;
+    }
     setUpdatingFeedbackId(profileEditor.id);
     try {
       await authFetch(`${apiBase}/feedback/${encodeURIComponent(profileEditor.id)}`, {
@@ -166,7 +173,7 @@ export default function AnalyticsSection({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           displayName: profileEditor.displayName,
-          profileImage: profileEditor.profileImage,
+          profileImage: normalizedProfileImage,
         }),
       });
       setProfileEditor(null);
@@ -181,18 +188,36 @@ export default function AnalyticsSection({
     if (!profileEditor) return;
     setUploadingProfileImage(true);
     try {
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("Read error"));
-        reader.onerror = () => reject(new Error("Read error"));
-        reader.readAsDataURL(file);
-      });
+      const dataUrl = await readValidatedImageAsDataUrl(file);
       const result = await authFetch(`${apiBase}/upload`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ filename: file.name, dataUrl }),
       });
-      if (result?.url) setProfileEditor((current) => current ? { ...current, profileImage: result.url } : current);
+      if (
+        typeof result?.url === "string" &&
+        isAllowedImageReference(result.url, apiBase)
+      ) {
+        setProfileEditor((current) =>
+          current ? { ...current, profileImage: result.url } : current
+        );
+      } else {
+        setError(
+          isAr
+            ? "أعاد الخادم مسار صورة غير مسموح."
+            : "The server returned a disallowed image path."
+        );
+      }
+    } catch (error) {
+      if ((error as Error)?.name !== "AdminAuthError") {
+        setError(
+          error instanceof Error
+            ? error.message
+            : isAr
+              ? "تعذر رفع صورة البروفايل."
+              : "Could not upload the profile image."
+        );
+      }
     } finally {
       setUploadingProfileImage(false);
     }
@@ -907,7 +932,7 @@ export default function AnalyticsSection({
                                 value={profileEditor.profileImage}
                                 onChange={(e) => setProfileEditor({ ...profileEditor, profileImage: e.target.value })}
                                 dir="ltr"
-                                placeholder="رابط الصورة أو ارفع صورة"
+                                placeholder="/uploads/... أو ارفع صورة"
                                 className="flex-1 px-3 py-2 rounded-lg border border-[#E6D5AD] bg-white text-sm text-[#1F4D2B] focus:outline-none focus:border-[#1F4D2B]"
                               />
                               <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-[#D9C08B] bg-white text-[#1F4D2B] text-xs font-bold cursor-pointer hover:bg-[#E8A317]/20">
@@ -915,7 +940,7 @@ export default function AnalyticsSection({
                                 {uploadingProfileImage ? "جارٍ الرفع..." : "رفع صورة"}
                                 <input
                                   type="file"
-                                  accept="image/*"
+                                  accept={IMAGE_UPLOAD_ACCEPT}
                                   disabled={uploadingProfileImage}
                                   onChange={(e) => {
                                     const file = e.target.files?.[0];

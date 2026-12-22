@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import path from "node:path";
+
 const DEFAULT_TIMEZONE = "Africa/Cairo";
 const LOW_STOCK_THRESHOLD = 5;
 const MAX_ORDERS_IN_LIST = 10;
@@ -187,6 +190,8 @@ export function createTelegramAdminBot({
   botToken,
   primaryChatId,
   allowedChatIds = [],
+  allowedUserIds = [],
+  stateFile = "",
   adminAppUrl = "",
   pollingEnabled = false,
   timeZone = DEFAULT_TIMEZONE,
@@ -200,12 +205,48 @@ export function createTelegramAdminBot({
   const allowedSet = new Set(
     [chatId, ...allowedChatIds].map((id) => String(id || "").trim()).filter(Boolean)
   );
+  const allowedUserSet = new Set(
+    allowedUserIds.map((id) => String(id || "").trim()).filter(Boolean)
+  );
+
+  function isAuthorizedActor(chat, from) {
+    const actorChatId = String(chat?.id || "");
+    const actorUserId = String(from?.id || "");
+    if (!allowedSet.has(actorChatId) || !actorUserId || from?.is_bot) return false;
+    if (allowedUserSet.size > 0) return allowedUserSet.has(actorUserId);
+    // Without an explicit user allow-list, only the owner of a private chat
+    // may run admin commands. Group membership alone is not authorization;
+    // set TELEGRAM_ALLOWED_USER_IDS before using the bot in a group.
+    return chat?.type === "private" && actorUserId === actorChatId;
+  }
   const enabledNotifications = Boolean(token && chatId);
   const enabledPolling = Boolean(pollingEnabled && token && allowedSet.size > 0);
   const apiUrl = token ? `https://api.telegram.org/bot${token}` : "";
 
   let running = false;
   let updateOffset = 0;
+  if (stateFile) {
+    try {
+      const saved = JSON.parse(fs.readFileSync(stateFile, "utf8"));
+      if (Number.isSafeInteger(saved?.updateOffset) && saved.updateOffset > 0) {
+        updateOffset = saved.updateOffset;
+      }
+    } catch {
+      // First run or unreadable state: Telegram will replay recent updates,
+      // and the actor check above still protects admin commands.
+    }
+  }
+  function persistUpdateOffset() {
+    if (!stateFile) return;
+    try {
+      fs.mkdirSync(path.dirname(stateFile), { recursive: true });
+      const tempFile = `${stateFile}.tmp`;
+      fs.writeFileSync(tempFile, JSON.stringify({ updateOffset }), "utf8");
+      fs.renameSync(tempFile, stateFile);
+    } catch (error) {
+      console.error("Telegram offset state error:", error instanceof Error ? error.message : error);
+    }
+  }
   let pollAbortController = null;
   let retryTimer = null;
 
@@ -557,7 +598,7 @@ export function createTelegramAdminBot({
 
   async function handleCallbackQuery(cb) {
     const fromChatId = String(cb.message?.chat?.id || "");
-    if (!allowedSet.has(fromChatId)) return;
+    if (!isAuthorizedActor(cb.message?.chat, cb.from)) return;
 
     const data = String(cb.data || "");
     if (data === "menu") {
@@ -658,7 +699,7 @@ export function createTelegramAdminBot({
 
   async function handleTextMessage(msg) {
     const fromChatId = String(msg.chat?.id || "");
-    if (!allowedSet.has(fromChatId)) return;
+    if (!isAuthorizedActor(msg.chat, msg.from)) return;
 
     const text = String(msg.text || "").trim();
     if (!text) return;
@@ -808,6 +849,7 @@ export function createTelegramAdminBot({
       const updates = Array.isArray(data?.result) ? data.result : [];
       for (const update of updates) {
         updateOffset = Math.max(updateOffset, Number(update.update_id) + 1);
+        persistUpdateOffset();
         if (update.callback_query) {
           await handleCallbackQuery(update.callback_query);
         } else if (update.message) {

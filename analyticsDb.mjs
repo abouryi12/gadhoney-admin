@@ -19,6 +19,17 @@ export const ALLOWED_EVENT_NAMES = new Set([
   "feedback_submitted",
 ]);
 
+// Events that only trusted server code may create. The public ingestion
+// endpoint must never be able to forge orders, status changes, or feedback.
+export const SERVER_ONLY_EVENT_NAMES = new Set([
+  "order_submitted",
+  "order_status_changed",
+  "feedback_submitted",
+]);
+export const PUBLIC_EVENT_NAMES = new Set(
+  [...ALLOWED_EVENT_NAMES].filter((name) => !SERVER_ONLY_EVENT_NAMES.has(name))
+);
+
 export const ALLOWED_FEEDBACK_CATEGORIES = new Set([
   "Product quality",
   "Website experience",
@@ -27,52 +38,182 @@ export const ALLOWED_FEEDBACK_CATEGORIES = new Set([
   "Other",
 ]);
 
-const FORBIDDEN_METADATA_KEYS = new Set([
-  "fullname",
-  "name",
-  "customername",
-  "phone",
-  "whatsapp",
-  "altphone",
-  "mobile",
-  "address",
-  "street",
-  "email",
-  "password",
-  "token",
-  "secret",
-  "card",
-  "cvv",
-  "ip",
-]);
+const ID_PATTERN = /^[a-zA-Z0-9_-]{6,80}$/;
+const PRODUCT_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
+const CATEGORY_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
+const MAX_METADATA_BYTES = 1024;
 
-function sanitizeNonSensitiveMetadata(input, depth = 0) {
-  if (input === null || input === undefined || depth > 2) return null;
-  if (typeof input === "number" || typeof input === "boolean") return input;
-  if (typeof input === "string") {
-    return input.slice(0, 200);
-  }
-  if (Array.isArray(input)) {
-    return input.slice(0, 20).map((v) => sanitizeNonSensitiveMetadata(v, depth + 1));
-  }
-  if (typeof input === "object") {
-    const out = {};
-    for (const [k, v] of Object.entries(input).slice(0, 25)) {
-      const lower = k.toLowerCase().replace(/[^a-z0-9]/g, "");
-      if (FORBIDDEN_METADATA_KEYS.has(lower)) continue;
-      out[String(k).slice(0, 50)] = sanitizeNonSensitiveMetadata(v, depth + 1);
-    }
-    return out;
-  }
-  return null;
+function boundedNumber(value, min, max) {
+  return typeof value === "number" && Number.isFinite(value) && value >= min && value <= max
+    ? value
+    : undefined;
+}
+function boundedInteger(value, min, max) {
+  return Number.isInteger(value) && value >= min && value <= max ? value : undefined;
+}
+function enumString(value, allowed) {
+  return typeof value === "string" && allowed.has(value) ? value : undefined;
+}
+function safeSearchQuery(value) {
+  if (typeof value !== "string") return undefined;
+  const query = value.trim().slice(0, 80);
+  if (!query) return undefined;
+  // Search terms are useful merchandising data, but never retain values that
+  // look like contact details, credentials, or long numeric identifiers.
+  if (
+    /[^\s@]+@[^\s@]+\.[^\s@]+/.test(query) ||
+    /(?:\+?20|0)?1\d{9}/.test(query.replace(/[\s-]/g, "")) ||
+    /\d{7,}/.test(query) ||
+    /(?:token|password|secret|api[_-]?key|bearer)\s*[:=]/i.test(query)
+  ) return undefined;
+  return query;
+}
+function stringArray(value, allowed, maxItems = 10) {
+  if (!Array.isArray(value)) return undefined;
+  const clean = [...new Set(value.filter((item) => typeof item === "string" && allowed.has(item)))].slice(0, maxItems);
+  return clean.length ? clean : undefined;
 }
 
-export function createAnalyticsDb(dataDir, filename = "analytics.db") {
-  if (!fs.existsSync(dataDir)) {
-    fs.mkdirSync(dataDir, { recursive: true });
+const PUBLIC_METADATA_RULES = {
+  page_view: {
+    hasSearch: (v) => typeof v === "boolean" ? v : undefined,
+  },
+  product_view: {
+    source: (v) => enumString(v, new Set(["home", "home_benefit_tab", "products_page", "product_page", "search", "related"])),
+  },
+  search_performed: {
+    query: safeSearchQuery,
+    resultsCount: (v) => boundedInteger(v, 0, 100_000),
+  },
+  benefit_tab_selected: {
+    tabId: (v) => enumString(v, new Set(["daily", "immunity", "gifts", "raw"])),
+  },
+  add_to_cart: {
+    quantity: (v) => boundedInteger(v, 1, 100),
+    priceEgp: (v) => boundedNumber(v, 0, 1_000_000),
+    source: (v) => enumString(v, new Set(["home", "home_benefit_tab", "products_page", "product_page", "cart_increment"])),
+  },
+  remove_from_cart: {
+    quantityRemoved: (v) => boundedInteger(v, 1, 100),
+    reason: (v) => enumString(v, new Set(["remove_button", "decrement"])),
+  },
+  cart_viewed: {
+    itemCount: (v) => boundedInteger(v, 0, 10_000),
+    cartTotalEgp: (v) => boundedNumber(v, 0, 100_000_000),
+  },
+  checkout_started: {
+    itemCount: (v) => boundedInteger(v, 0, 10_000),
+    cartTotalEgp: (v) => boundedNumber(v, 0, 100_000_000),
+  },
+  checkout_validation_failed: {
+    invalidFields: (v) => stringArray(v, new Set([
+      "fullName", "whatsapp", "altPhone", "governorate", "address", "items", "cart",
+    ])),
+  },
+  checkout_abandoned: {
+    lastField: (v) => enumString(v, new Set([
+      "fullName", "whatsapp", "altPhone", "governorate", "address", "submit", "unknown",
+    ])),
+    touchedCount: (v) => boundedInteger(v, 0, 20),
+    cartTotalEgp: (v) => boundedNumber(v, 0, 100_000_000),
+    durationSec: (v) => boundedInteger(v, 0, 86_400),
+  },
+};
+
+const SERVER_METADATA_RULES = {
+  order_submitted: {
+    orderId: (v) => typeof v === "string" && /^[a-zA-Z0-9_-]{1,80}$/.test(v) ? v : undefined,
+    orderNumber: (v) => typeof v === "string" && /^[A-Z0-9-]{1,40}$/.test(v) ? v : undefined,
+    governorate: (v) => typeof v === "string" && v.length <= 60 ? v : undefined,
+    totalEgp: (v) => boundedNumber(v, 0, 100_000_000),
+    itemCount: (v) => boundedInteger(v, 0, 10_000),
+    paymentMethod: (v) => enumString(v, new Set(["COD"])),
+  },
+  order_status_changed: {
+    orderId: (v) => typeof v === "string" && /^[a-zA-Z0-9_-]{1,80}$/.test(v) ? v : undefined,
+    orderNumber: (v) => typeof v === "string" && /^[A-Z0-9-]{1,40}$/.test(v) ? v : undefined,
+    previousStatus: (v) => typeof v === "string" && v.length <= 40 ? v : undefined,
+    newStatus: (v) => typeof v === "string" && v.length <= 40 ? v : undefined,
+    totalEgp: (v) => boundedNumber(v, 0, 100_000_000),
+  },
+  feedback_submitted: {
+    rating: (v) => boundedInteger(v, 1, 5),
+    category: (v) => enumString(v, ALLOWED_FEEDBACK_CATEGORIES),
+    hasComment: (v) => typeof v === "boolean" ? v : undefined,
+  },
+};
+
+function sanitizeAllowlistedMetadata(eventName, input, rulesByEvent) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+  const rules = rulesByEvent[eventName] || {};
+  const out = {};
+  for (const [key, validate] of Object.entries(rules)) {
+    if (!Object.prototype.hasOwnProperty.call(input, key)) continue;
+    const value = validate(input[key]);
+    if (value !== undefined) out[key] = value;
   }
+  if (!Object.keys(out).length) return null;
+  return Buffer.byteLength(JSON.stringify(out), "utf8") <= MAX_METADATA_BYTES ? out : null;
+}
+
+function sanitizePath(value) {
+  if (typeof value !== "string") return "/";
+  let pathname = value.trim().slice(0, 500);
+  try {
+    pathname = new URL(pathname, "https://gad-honey.invalid").pathname;
+  } catch {
+    return "/";
+  }
+  try { pathname = decodeURIComponent(pathname); } catch { return "/"; }
+  pathname = pathname.replace(/[\u0000-\u001f\u007f]/g, "");
+  if (!pathname.startsWith("/") || pathname.startsWith("//")) return "/";
+  return pathname.slice(0, 200);
+}
+
+function sanitizeReferrer(value) {
+  if (typeof value !== "string" || !value.trim()) return null;
+  try {
+    const parsed = new URL(value.trim());
+    if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password) return null;
+    return parsed.origin.slice(0, 200);
+  } catch {
+    return null;
+  }
+}
+
+function sanitizeProfileImage(value) {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim().slice(0, 500);
+  if (!trimmed) return "";
+  if (/^\/uploads\/[a-zA-Z0-9._-]+$/.test(trimmed)) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+export function createAnalyticsDb(dataDir, filename = "analytics.db", options = {}) {
+  if (typeof filename !== "string" || path.basename(filename) !== filename || !filename.endsWith(".db")) {
+    throw new TypeError("Analytics database filename must be a plain .db filename");
+  }
+  const retentionDays = Number(options.retentionDays ?? process.env.ANALYTICS_RETENTION_DAYS ?? 180);
+  const maxEvents = Number(options.maxEvents ?? process.env.ANALYTICS_MAX_EVENTS ?? 250_000);
+  if (!Number.isInteger(retentionDays) || retentionDays < 7 || retentionDays > 730) {
+    throw new TypeError("ANALYTICS_RETENTION_DAYS must be an integer between 7 and 730");
+  }
+  if (!Number.isInteger(maxEvents) || maxEvents < 1_000 || maxEvents > 5_000_000) {
+    throw new TypeError("ANALYTICS_MAX_EVENTS must be an integer between 1000 and 5000000");
+  }
+  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const dbPath = path.join(dataDir, filename);
   const db = new DatabaseSync(dbPath);
+  try {
+    fs.chmodSync(dataDir, 0o700);
+    if (fs.existsSync(dbPath)) fs.chmodSync(dbPath, 0o600);
+  } catch { /* Windows ACLs are host-managed. */ }
 
   db.exec(`
     PRAGMA journal_mode = WAL;
@@ -152,70 +293,67 @@ export function createAnalyticsDb(dataDir, filename = "analytics.db") {
     return new Date(Date.now() - clampDays(days) * 24 * 60 * 60 * 1000).toISOString();
   }
 
+  let lastPruneAt = 0;
+  function pruneAnalytics(force = false) {
+    const now = Date.now();
+    if (!force && now - lastPruneAt < 60 * 60 * 1000) return;
+    lastPruneAt = now;
+    const cutoff = new Date(now - retentionDays * 24 * 60 * 60 * 1000).toISOString();
+    db.prepare("DELETE FROM analytics_events WHERE created_at < ?").run(cutoff);
+    const count = Number(db.prepare("SELECT COUNT(*) AS count FROM analytics_events").get()?.count || 0);
+    if (count > maxEvents) {
+      db.prepare(
+        `DELETE FROM analytics_events
+         WHERE id IN (SELECT id FROM analytics_events ORDER BY created_at ASC, rowid ASC LIMIT ?)`
+      ).run(count - maxEvents);
+    }
+  }
+  pruneAnalytics(true);
+
   function recordEvents(rawEvents) {
-    if (!Array.isArray(rawEvents)) return { inserted: 0 };
+    if (!Array.isArray(rawEvents)) return { inserted: 0, rejected: 0 };
     const batch = rawEvents.slice(0, 50);
     let inserted = 0;
+    let rejected = rawEvents.length - batch.length;
+    const receivedAt = new Date().toISOString();
 
     db.exec("BEGIN");
     try {
       for (const ev of batch) {
-        if (!ev || typeof ev !== "object") continue;
-        const eventName = String(ev.eventName || "").trim();
-        if (!ALLOWED_EVENT_NAMES.has(eventName)) continue;
+        if (!ev || typeof ev !== "object" || Array.isArray(ev)) { rejected += 1; continue; }
+        const eventName = typeof ev.eventName === "string" ? ev.eventName.trim() : "";
+        if (!PUBLIC_EVENT_NAMES.has(eventName)) { rejected += 1; continue; }
 
-        const sessionId = String(ev.sessionId || "").trim().slice(0, 80);
-        if (!sessionId || !/^[a-zA-Z0-9_-]{6,80}$/.test(sessionId)) continue;
-
-        const eventId =
-          typeof ev.eventId === "string" && /^[a-zA-Z0-9_-]{6,80}$/.test(ev.eventId)
-            ? ev.eventId
-            : `evt_${crypto.randomUUID()}`;
-
-        const visitorId =
-          typeof ev.visitorId === "string" && /^[a-zA-Z0-9_-]{6,80}$/.test(ev.visitorId)
-            ? ev.visitorId
-            : null;
-
-        const pagePath = String(ev.path || "/").slice(0, 200);
-        const referrer = ev.referrer ? String(ev.referrer).slice(0, 300) : null;
-        const deviceType = ["mobile", "tablet", "desktop"].includes(ev.deviceType)
-          ? ev.deviceType
-          : "desktop";
-        const locale = ["ar", "en"].includes(ev.locale) ? ev.locale : "ar";
-        const productId = ev.productId ? String(ev.productId).slice(0, 64) : null;
-        const productCategory = ev.productCategory
-          ? String(ev.productCategory).slice(0, 64)
+        const sessionId = typeof ev.sessionId === "string" ? ev.sessionId.trim() : "";
+        if (!ID_PATTERN.test(sessionId)) { rejected += 1; continue; }
+        const visitorId = typeof ev.visitorId === "string" && ID_PATTERN.test(ev.visitorId)
+          ? ev.visitorId
           : null;
-
-        const cleanMeta = sanitizeNonSensitiveMetadata(ev.metadata ?? ev.properties ?? null);
-        const metadataJson = cleanMeta ? JSON.stringify(cleanMeta) : null;
-
-        let createdAt = new Date().toISOString();
-        if (typeof ev.timestamp === "string") {
-          const parsed = Date.parse(ev.timestamp);
-          if (Number.isFinite(parsed)) {
-            // Reject timestamps too far in the future/past (> 7 days future)
-            const nowMs = Date.now();
-            if (parsed <= nowMs + 5 * 60 * 1000 && parsed >= nowMs - 365 * 86400 * 1000) {
-              createdAt = new Date(parsed).toISOString();
-            }
-          }
-        }
+        const productId = typeof ev.productId === "string" && PRODUCT_ID_PATTERN.test(ev.productId)
+          ? ev.productId
+          : null;
+        const productCategory = typeof ev.productCategory === "string" && CATEGORY_PATTERN.test(ev.productCategory)
+          ? ev.productCategory
+          : null;
+        const cleanMeta = sanitizeAllowlistedMetadata(
+          eventName,
+          ev.metadata ?? ev.properties ?? null,
+          PUBLIC_METADATA_RULES
+        );
 
         const info = insertEventStmt.run(
-          eventId,
+          `evt_${crypto.randomUUID()}`,
           eventName,
           sessionId,
           visitorId,
-          pagePath,
-          referrer,
-          deviceType,
-          locale,
+          sanitizePath(ev.path),
+          sanitizeReferrer(ev.referrer),
+          ["mobile", "tablet", "desktop"].includes(ev.deviceType) ? ev.deviceType : "desktop",
+          ["ar", "en"].includes(ev.locale) ? ev.locale : "ar",
           productId,
           productCategory,
-          metadataJson,
-          createdAt
+          cleanMeta ? JSON.stringify(cleanMeta) : null,
+          receivedAt
         );
         if (info.changes > 0) inserted += 1;
       }
@@ -224,8 +362,8 @@ export function createAnalyticsDb(dataDir, filename = "analytics.db") {
       db.exec("ROLLBACK");
       throw err;
     }
-
-    return { inserted };
+    pruneAnalytics();
+    return { inserted, rejected };
   }
 
   function recordServerEvent({
@@ -239,38 +377,42 @@ export function createAnalyticsDb(dataDir, filename = "analytics.db") {
   }) {
     if (!ALLOWED_EVENT_NAMES.has(eventName)) return;
     const safeSession =
-      typeof sessionId === "string" && /^[a-zA-Z0-9_-]{6,80}$/.test(sessionId)
+      typeof sessionId === "string" && ID_PATTERN.test(sessionId)
         ? sessionId
         : `srv_${crypto.randomUUID()}`;
+    const safeCreatedAt = Number.isFinite(Date.parse(createdAt))
+      ? new Date(createdAt).toISOString()
+      : new Date().toISOString();
+    const cleanMeta = sanitizeAllowlistedMetadata(eventName, metadata, SERVER_METADATA_RULES);
     insertEventStmt.run(
       `evt_${crypto.randomUUID()}`,
       eventName,
       safeSession,
       null,
-      String(pagePath).slice(0, 200),
+      sanitizePath(pagePath),
       null,
       "desktop",
       "ar",
-      productId ? String(productId).slice(0, 64) : null,
-      productCategory ? String(productCategory).slice(0, 64) : null,
-      metadata ? JSON.stringify(sanitizeNonSensitiveMetadata(metadata)) : null,
-      createdAt
+      typeof productId === "string" && PRODUCT_ID_PATTERN.test(productId) ? productId : null,
+      typeof productCategory === "string" && CATEGORY_PATTERN.test(productCategory) ? productCategory : null,
+      cleanMeta ? JSON.stringify(cleanMeta) : null,
+      safeCreatedAt
     );
   }
 
   function recordFeedback({ rating, category, comment, sessionId, pagePath }) {
-    const numRating = Math.round(Number(rating));
-    if (!Number.isFinite(numRating) || numRating < 1 || numRating > 5) {
+    const numRating = rating;
+    if (!Number.isInteger(numRating) || numRating < 1 || numRating > 5) {
       return { error: "Rating must be between 1 and 5" };
     }
     const cleanCategory = ALLOWED_FEEDBACK_CATEGORIES.has(category) ? category : "Other";
     const cleanComment =
       typeof comment === "string" ? comment.trim().slice(0, 1000) : "";
     const cleanSession =
-      typeof sessionId === "string" && /^[a-zA-Z0-9_-]{6,80}$/.test(sessionId)
+      typeof sessionId === "string" && ID_PATTERN.test(sessionId)
         ? sessionId
         : null;
-    const cleanPath = typeof pagePath === "string" ? pagePath.slice(0, 200) : "/";
+    const cleanPath = sanitizePath(pagePath);
     const id = `fb_${crypto.randomUUID()}`;
     const createdAt = new Date().toISOString();
 
@@ -403,14 +545,10 @@ export function createAnalyticsDb(dataDir, filename = "analytics.db") {
       params.push(displayName.trim().slice(0, 80));
     }
     if (typeof profileImage === "string") {
-      const trimmedImage = profileImage.trim().slice(0, 500);
-      const isSafeImage =
-        !trimmedImage ||
-        /^\/uploads\/[a-zA-Z0-9._-]+$/.test(trimmedImage) ||
-        /^https?:\/\//i.test(trimmedImage);
-      if (isSafeImage) {
+      const safeImage = sanitizeProfileImage(profileImage);
+      if (safeImage !== null) {
         updates.push("profile_image = ?");
-        params.push(trimmedImage);
+        params.push(safeImage);
       }
     }
     params.push(id);
