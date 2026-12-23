@@ -22,6 +22,16 @@ export default defineConfig({
     port: 5174,
     strictPort: true,
     cors: false,
+    // Dev only: lets the admin UI opened from a phone on the same Wi-Fi
+    // reach the local API through this dev server instead of localhost.
+    proxy: {
+      "/api": {
+        target: "http://127.0.0.1:4000",
+        changeOrigin: true,
+        headers: { origin: "http://127.0.0.1:5174" },
+      },
+      "/uploads": "http://127.0.0.1:4000",
+    },
   },
   preview: {
     host: "127.0.0.1",

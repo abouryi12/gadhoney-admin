@@ -4,6 +4,8 @@ import {
   ArrowLeft,
   BarChart3,
   Boxes,
+  Check,
+  ChevronDown,
   CheckCircle2,
   Download,
   Edit3,
@@ -39,6 +41,7 @@ import {
 import ProductModal, { resolveAdminImageUrl } from "./components/ProductModal";
 import OrderDetailModal from "./components/OrderDetailModal";
 import AnalyticsSection from "./components/AnalyticsSection";
+import { buildOrderWhatsappUrl } from "./orderWhatsapp";
 import {
   AdminAuthError,
   adminFetch,
@@ -48,10 +51,20 @@ import {
   resolveStorefrontUrl,
 } from "./security";
 
+
+function WhatsAppIcon({ className = "w-5 h-5" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+      <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413Z" />
+    </svg>
+  );
+}
+
 type NavSection =
   | "overview"
-  | "analytics"
   | "orders"
+  | "feedback"
+  | "analytics"
   | "inventory"
   | "products"
   | "customers"
@@ -102,12 +115,8 @@ function getInitials(name: string) {
 }
 
 function formatArabicDate(d: Date) {
-  return d.toLocaleDateString("ar-EG", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  });
+  const weekday = d.toLocaleDateString("ar-EG", { weekday: "long" });
+  return `${weekday} ${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
 }
 
 function formatRelativeTime(iso: string) {
@@ -172,6 +181,7 @@ export default function App() {
   const [productModalOpen, setProductModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [selectedCustomerKey, setSelectedCustomerKey] = useState<string | null>(null);
 
   // Filters
   const [orderSearch, setOrderSearch] = useState("");
@@ -453,7 +463,7 @@ export default function App() {
   const chartDays = useMemo(() => {
     const days: {
       dateKey: string;
-      day: number;
+      day: string;
       deliveredValue: number;
       submittedCount: number;
       isToday: boolean;
@@ -471,7 +481,7 @@ export default function App() {
 
       days.push({
         dateKey,
-        day: dt.getDate(),
+        day: i === 0 ? "النهارده" : ["الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت"][dt.getDay()],
         deliveredValue,
         submittedCount: dayOrders.length,
         isToday: i === 0,
@@ -803,16 +813,17 @@ export default function App() {
     badge?: number;
   }[] = [
     { id: "overview", label: "نظرة عامة", icon: LayoutDashboard },
+    { id: "orders", label: "الطلبات", icon: ShoppingBag, badge: pendingOrdersCount },
+    { id: "products", label: "المنتجات", icon: Package },
+    { id: "inventory", label: "المخزون", icon: Boxes, badge: lowStockCount },
+    { id: "customers", label: "العملاء", icon: Users },
     {
-      id: "analytics",
-      label: "التحليلات والآراء",
-      icon: TrendingUp,
+      id: "feedback",
+      label: "الآراء والتقييمات",
+      icon: MessageCircle,
       badge: data.pendingFeedbackCount || 0,
     },
-    { id: "orders", label: "الطلبات", icon: ShoppingBag, badge: pendingOrdersCount },
-    { id: "inventory", label: "المخزون", icon: Boxes, badge: lowStockCount },
-    { id: "products", label: "المنتجات", icon: Package },
-    { id: "customers", label: "العملاء", icon: Users },
+    { id: "analytics", label: "التحليلات", icon: TrendingUp },
     { id: "harvest", label: "الحصاد", icon: Sprout },
     { id: "reports", label: "التقارير", icon: BarChart3 },
     { id: "settings", label: "إعدادات المتجر", icon: Settings },
@@ -890,13 +901,15 @@ export default function App() {
     );
   }
 
-  const renderSidebarContent = () => (
+  const renderSidebarContent = (mobile = false) => (
     <div className="space-y-4">
       {/* Admin identity */}
+      {!mobile && (
       <div className="rounded-2xl bg-[#2B1E16] text-[#FBF1D9] p-4 shadow-sm border border-[#E8A317]/40">
         <p className="font-bold text-base">Dashboard</p>
         <p className="text-xs text-[#E8A317] font-semibold mt-0.5 tracking-wider">GAD HONEY</p>
       </div>
+      )}
 
       {/* High-Contrast Navigation Links Card */}
       <nav className="bg-[#FFFDF7] border border-[#E6D5AD] rounded-2xl p-2.5 shadow-sm space-y-1">
@@ -961,30 +974,31 @@ export default function App() {
     <div className="admin-readable min-h-screen flex flex-col bg-[#FBF1D9] text-[#1F4D2B]">
       {/* Top Header Bar */}
       <header className="sticky top-0 z-40 bg-[#FBF1D9]/95 backdrop-blur-md border-b border-[#E6D5AD]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 grid grid-cols-[44px_1fr_44px] lg:flex items-center justify-between gap-2 sm:gap-4">
+          <div className="contents lg:flex lg:items-center lg:gap-3">
             <button
               type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden w-9 h-9 rounded-lg border border-[#E6D5AD] bg-[#FFFDF7] flex items-center justify-center text-[#1F4D2B]"
-              aria-label="فتح القائمة"
+              onClick={() => setMobileMenuOpen((open) => !open)}
+              className="lg:hidden w-11 h-11 rounded-full border border-[#D9C08B] bg-white shadow-sm flex items-center justify-center text-[#1F4D2B]"
+              aria-label={mobileMenuOpen ? "إغلاق القائمة" : "فتح القائمة"}
+              aria-expanded={mobileMenuOpen}
             >
-              <Menu className="w-4 h-4" />
+              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
 
-            <img
-              src="/gad-honey-logo.png"
-              alt="Gad Honey"
-              className="h-10 w-auto object-contain"
-            />
-            <div className="flex items-center">
-              <span className="font-bold text-lg tracking-wide text-[#1F4D2B]" dir="ltr">
+            <div className="flex items-center justify-center gap-2 min-w-0">
+              <img
+                src="/gad-honey-logo.png"
+                alt="Gad Honey"
+                className="h-12 lg:h-10 w-auto object-contain"
+              />
+              <span className="hidden lg:inline font-bold text-lg tracking-wide text-[#1F4D2B] whitespace-nowrap" dir="ltr">
                 GAD HONEY
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-3 sm:gap-5 text-sm font-bold">
+          <div className="flex items-center justify-end gap-3 sm:gap-5 text-sm font-bold">
             {!apiConnected && (
               <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#FDF0F2] text-[#6B1B2A] text-xs font-bold border border-[#6B1B2A]/30">
                 غير متصل بالـ API
@@ -994,7 +1008,7 @@ export default function App() {
               type="button"
               onClick={handleLogout}
               title="تسجيل الخروج"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#D9C08B] bg-[#FFFDF7] hover:bg-[#6B1B2A] hover:text-white text-xs font-bold text-[#6B1B2A] transition-colors"
+              className="inline-flex items-center justify-center gap-1 w-11 h-11 lg:w-auto lg:h-auto px-2.5 py-1.5 rounded-full lg:rounded-lg border border-[#D9C08B] bg-white lg:bg-[#FFFDF7] shadow-sm lg:shadow-none hover:bg-[#6B1B2A] hover:text-white text-xs font-bold text-[#6B1B2A] transition-colors"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">خروج</span>
@@ -1017,25 +1031,25 @@ export default function App() {
             {section === "overview" && (
               <>
                 {/* Title & Action Buttons */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
                   <div>
-                    <h1 className="text-2xl sm:text-3xl font-bold text-[#1F4D2B]">
+                    <h1 className="text-[22px] sm:text-3xl font-bold text-[#1F4D2B]">
                       نظرة عامة
                     </h1>
                     <p className="text-sm font-semibold text-[#6B1B2A] mt-1">
                       {formatArabicDate(new Date())} • آخر تحديث{" "}
-                      {lastSyncedAt.toLocaleTimeString("ar-EG", {
+                      {lastSyncedAt.toLocaleTimeString("ar-EG-u-nu-latn", {
                         hour: "2-digit",
                         minute: "2-digit",
                       })}
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex items-center gap-2.5 w-full sm:w-auto">
                     <button
                       type="button"
                       onClick={handleExportCsv}
-                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-[#D9C08B] bg-[#FFFDF7] hover:bg-[#F6E9C8] text-sm font-bold text-[#1F4D2B] transition-colors"
+                      className="flex-1 sm:flex-none justify-center inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-[#D9C08B] bg-[#FFFDF7] hover:bg-[#F6E9C8] text-sm font-bold text-[#1F4D2B] transition-colors"
                     >
                       <Download className="w-4 h-4" />
                       <span>تصدير</span>
@@ -1046,7 +1060,7 @@ export default function App() {
                         setEditingProduct(null);
                         setProductModalOpen(true);
                       }}
-                      className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#B87A14] hover:bg-[#6B1B2A] text-white text-sm font-bold transition-colors shadow-sm"
+                      className="flex-1 sm:flex-none justify-center shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2.5 sm:py-2 rounded-xl bg-[#B87A14] hover:bg-[#6B1B2A] text-white text-sm font-bold transition-colors shadow-sm"
                     >
                       <Plus className="w-4 h-4" />
                       <span>إضافة منتج</span>
@@ -1055,74 +1069,79 @@ export default function App() {
                 </div>
 
                 {/* 4 KPI Stat Cards (Realized Delivered Revenue vs COD Pipeline) */}
-                <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
-                  <div className="admin-card min-h-[142px] p-5 sm:p-6 flex flex-col justify-center">
-                    <p className="text-base sm:text-lg font-bold text-[#6B1B2A] leading-snug">
-                      الإيراد المحقَّق (المُسلَّم فقط)
+                <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+                  <div className="admin-card min-h-[104px] sm:min-h-[142px] p-4 sm:p-6 flex flex-col justify-center">
+                    <p className="text-[13px] sm:text-lg font-bold text-[#6B1B2A] leading-snug">
+                      فلوس اتحصّلت
                     </p>
-                    <p className="text-3xl sm:text-4xl font-bold text-[#1F4D2B] mt-3 tabular-nums leading-none">
+                    <p className="text-[26px] sm:text-4xl font-bold text-[#1F4D2B] mt-2 sm:mt-3 tabular-nums leading-none whitespace-nowrap">
                       {realizedRevenue.toLocaleString("en-US")}{" "}
-                      <span className="text-lg font-bold">ج.م</span>
+                      <span className="text-sm sm:text-lg font-bold">ج.م</span>
                     </p>
                   </div>
 
-                  <div className="admin-card min-h-[142px] p-5 sm:p-6 flex flex-col justify-center">
-                    <p className="text-base sm:text-lg font-bold text-[#6B1B2A] leading-snug">
-                      قيمة قيد التنفيذ (COD)
+                  <div className="admin-card min-h-[104px] sm:min-h-[142px] p-4 sm:p-6 flex flex-col justify-center">
+                    <p className="text-[13px] sm:text-lg font-bold text-[#6B1B2A] leading-snug">
+                      فلوس لسه هتتحصّل
                     </p>
-                    <p className="text-3xl sm:text-4xl font-bold text-[#1F4D2B] mt-3 tabular-nums leading-none">
+                    <p className="text-[26px] sm:text-4xl font-bold text-[#1F4D2B] mt-2 sm:mt-3 tabular-nums leading-none whitespace-nowrap">
                       {pipelineValue.toLocaleString("en-US")}{" "}
-                      <span className="text-lg font-bold">ج.م</span>
+                      <span className="text-sm sm:text-lg font-bold">ج.م</span>
                     </p>
                   </div>
 
-                  <div className="admin-card min-h-[142px] p-5 sm:p-6 flex flex-col justify-center">
-                    <p className="text-base sm:text-lg font-bold text-[#6B1B2A] leading-snug">
-                      متوسط الطلب المُسلَّم
+                  <div className="admin-card min-h-[104px] sm:min-h-[142px] p-4 sm:p-6 flex flex-col justify-center">
+                    <p className="text-[13px] sm:text-lg font-bold text-[#6B1B2A] leading-snug">
+                      متوسط قيمة الطلب
                     </p>
-                    <p className="text-3xl sm:text-4xl font-bold text-[#1F4D2B] mt-3 tabular-nums leading-none">
+                    <p className="text-[26px] sm:text-4xl font-bold text-[#1F4D2B] mt-2 sm:mt-3 tabular-nums leading-none whitespace-nowrap">
                       {avgOrderValue.toLocaleString("en-US")}{" "}
-                      <span className="text-lg font-bold">ج.م</span>
+                      <span className="text-sm sm:text-lg font-bold">ج.م</span>
                     </p>
                   </div>
 
-                  <div className="admin-card min-h-[142px] p-5 sm:p-6 flex flex-col justify-center">
-                    <p className="text-base sm:text-lg font-bold text-[#6B1B2A] leading-snug">
-                      في انتظار الشحن
+                  <div className="admin-card min-h-[104px] sm:min-h-[142px] p-4 sm:p-6 flex flex-col justify-center">
+                    <p className="text-[13px] sm:text-lg font-bold text-[#6B1B2A] leading-snug">
+                      طلبات مستنية الشحن
                     </p>
-                    <p className="text-3xl sm:text-4xl font-bold text-[#1F4D2B] mt-3 tabular-nums leading-none">
+                    <p className="text-[26px] sm:text-4xl font-bold text-[#1F4D2B] mt-2 sm:mt-3 tabular-nums leading-none whitespace-nowrap">
                       {pendingOrdersCount}
                     </p>
                   </div>
                 </div>
 
                 {/* Middle Row: Real 7-Day Delivered Revenue Bar Chart + Latest Activity */}
-                <div className="grid lg:grid-cols-12 gap-5">
-                  <div className="lg:col-span-7 admin-card p-6 flex flex-col justify-between">
-                    <div className="flex items-start justify-between gap-2 mb-6">
+                <div className="grid lg:grid-cols-12 gap-4 sm:gap-5">
+                  <div className="lg:col-span-7 admin-card p-4 sm:p-6 flex flex-col justify-between">
+                    <div className="flex items-start justify-between gap-2 mb-4 sm:mb-6">
                       <div>
-                        <h2 className="text-lg font-bold text-[#1F4D2B]">
-                          الإيراد المُسلَّم - آخر 7 أيام
+                        <h2 className="text-base sm:text-lg font-bold text-[#1F4D2B]">
+                          الفلوس المتحصّلة - آخر 7 أيام
                         </h2>
                         <p className="text-xs sm:text-sm font-semibold text-[#6B1B2A] mt-0.5">
-                          بيانات فعلية من الطلبات بحالة «تم التسليم» فقط
+                          من الطلبات اللي اتسلّمت فعلًا
                         </p>
                       </div>
                       <button
                         type="button"
                         onClick={() => setSection("analytics")}
-                        className="text-xs sm:text-sm font-bold px-3.5 py-1 rounded-full bg-[#FBF1D9] border border-[#D9C08B] text-[#1F4D2B] hover:bg-[#1F4D2B] hover:text-[#FBF1D9] transition-colors"
+                        className="shrink-0 whitespace-nowrap text-xs sm:text-sm font-bold px-3.5 py-1.5 sm:py-1 rounded-full bg-[#FBF1D9] border border-[#D9C08B] text-[#1F4D2B] hover:bg-[#1F4D2B] hover:text-[#FBF1D9] transition-colors"
                       >
                         عرض التحليلات ←
                       </button>
                     </div>
 
-                    <div className="grid grid-cols-7 gap-2 sm:gap-3 items-end h-44 pt-4">
+                    <div className="grid grid-cols-7 gap-2 sm:gap-3 items-end h-36 sm:h-44 pt-3 sm:pt-4">
                       {chartDays.map((b) => (
                         <div
                           key={b.dateKey}
                           className="flex flex-col items-center justify-end h-full gap-2"
                         >
+                          <span className="text-[11px] sm:text-xs font-bold tabular-nums text-[#1F4D2B] whitespace-nowrap">
+                            {b.deliveredValue > 0
+                              ? b.deliveredValue.toLocaleString("en-US")
+                              : "0"}
+                          </span>
                           <div
                             title={`${b.dateKey}: ${b.deliveredValue.toLocaleString("en-US")} ج.م (${b.submittedCount} طلب)`}
                             style={{ height: `${b.pct}%` }}
@@ -1133,7 +1152,7 @@ export default function App() {
                             }`}
                           />
                           <span
-                            className={`text-xs tabular-nums ${
+                            className={`text-[11px] sm:text-xs whitespace-nowrap ${
                               b.isToday
                                 ? "font-bold text-[#1F4D2B]"
                                 : "font-bold text-[#6B1B2A]"
@@ -1146,9 +1165,9 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div className="lg:col-span-5 admin-card p-6">
+                  <div className="lg:col-span-5 admin-card p-4 sm:p-6">
                     <div className="mb-4">
-                      <h2 className="text-lg font-bold text-[#1F4D2B]">
+                      <h2 className="text-base sm:text-lg font-bold text-[#1F4D2B]">
                         آخر الحركة
                       </h2>
                       <p className="text-xs sm:text-sm font-semibold text-[#6B1B2A] mt-0.5">
@@ -1160,7 +1179,7 @@ export default function App() {
                       {data.activities.slice(0, 5).map((act) => (
                         <div
                           key={act.id}
-                          className="py-3 first:pt-1 last:pb-0 flex items-start gap-2.5"
+                          className="py-2.5 sm:py-3 first:pt-1 last:pb-0 flex items-start gap-2.5"
                         >
                           <span className="w-2.5 h-2.5 rounded-full bg-[#E8A317] mt-1.5 shrink-0"></span>
                           <div className="min-w-0">
@@ -1183,7 +1202,7 @@ export default function App() {
                 <div className="admin-card overflow-hidden">
                   <div className="px-6 py-4 flex items-center justify-between border-b border-[#E6D5AD]">
                     <div>
-                      <h2 className="text-lg font-bold text-[#1F4D2B]">
+                      <h2 className="text-base sm:text-lg font-bold text-[#1F4D2B]">
                         أحدث الطلبات
                       </h2>
                       <p className="text-xs sm:text-sm font-semibold text-[#6B1B2A] mt-0.5">
@@ -1200,7 +1219,25 @@ export default function App() {
                     </button>
                   </div>
 
-                  <div className="overflow-x-auto">
+                  <div className="divide-y divide-[#E6D5AD] md:hidden">
+                    {data.orders.slice(0, 5).map((order) => {
+                      const st = statusPillClasses(order.status);
+                      return (
+                        <button key={order.id} type="button" onClick={() => setSelectedOrder(order)} className="w-full text-start px-4 py-3.5 space-y-2">
+                          <span className="flex items-center justify-between gap-2">
+                            <span className="font-extrabold text-[#1F4D2B] tabular-nums" dir="ltr">{order.orderNumber}</span>
+                            <span className={`inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full border ${st.pill}`}><span className={`w-1.5 h-1.5 rounded-full ${st.dot}`} />{order.status}</span>
+                          </span>
+                          <span className="flex items-center justify-between gap-2 text-sm">
+                            <span className="font-bold text-[#1F4D2B]">{order.fullName} · {order.governorate}</span>
+                            <span className="font-extrabold text-[#6B1B2A] tabular-nums">{order.totalEgp.toLocaleString("en-US")} ج.م</span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="overflow-x-auto hidden md:block">
                     <table className="w-full text-sm">
                       <thead className="bg-[#FBF1D9] text-[#6B1B2A] text-xs sm:text-sm">
                         <tr>
@@ -1271,7 +1308,7 @@ export default function App() {
                 <div className="admin-card p-6">
                   <div className="flex items-center justify-between mb-5">
                     <div>
-                      <h2 className="text-lg font-bold text-[#1F4D2B]">
+                      <h2 className="text-base sm:text-lg font-bold text-[#1F4D2B]">
                         المخزون
                       </h2>
                       <p className="text-xs sm:text-sm font-semibold text-[#6B1B2A] mt-0.5">
@@ -1324,8 +1361,9 @@ export default function App() {
             )}
 
             {/* ==================== ANALYTICS & FEEDBACK ==================== */}
-            {section === "analytics" && (
+            {(section === "analytics" || section === "feedback") && (
               <AnalyticsSection
+                view={section}
                 apiBase={API_BASE}
                 token={authToken}
                 onUnauthorized={clearAdminSession}
@@ -1338,7 +1376,7 @@ export default function App() {
               <div className="space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div>
-                    <h1 className="text-2xl sm:text-3xl font-bold text-[#1F4D2B]">
+                    <h1 className="text-[22px] sm:text-3xl font-bold text-[#1F4D2B]">
                       إدارة الطلبات ({data.orders.length})
                     </h1>
                     <p className="text-sm font-semibold text-[#6B1B2A] mt-1">
@@ -1348,7 +1386,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={handleExportCsv}
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-[#D9C08B] bg-[#FFFDF7] hover:bg-[#F6E9C8] text-sm font-bold text-[#1F4D2B]"
+                    className="self-start inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[#D9C08B] bg-[#FFFDF7] hover:bg-[#F6E9C8] text-sm font-bold text-[#1F4D2B]"
                   >
                     <Download className="w-4 h-4" />
                     <span>تصدير CSV</span>
@@ -1383,18 +1421,73 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="admin-card overflow-hidden">
+                {/* Phone order cards */}
+                <div className="space-y-3 md:hidden">
+                  {filteredOrders.length === 0 ? (
+                    <div className="admin-card py-10 text-center text-sm font-bold text-[#6B1B2A]">لا توجد طلبات مطابقة</div>
+                  ) : filteredOrders.map((order) => (
+                    <div key={order.id} className="admin-card p-4 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-extrabold text-[#1F4D2B] tabular-nums" dir="ltr">{order.orderNumber}</span>
+                        <div className="order-status-menu relative">
+                          <button type="button" onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); setOpenOrderStatusMenu((current) => current?.id === order.id ? null : { id: order.id, top: rect.bottom + 8, right: Math.max(12, window.innerWidth - rect.left - 178) }); }} aria-haspopup="listbox" aria-expanded={openOrderStatusMenu?.id === order.id} className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-xs font-bold ${statusPillClasses(order.status).pill}`}>
+                            <span className={`w-1.5 h-1.5 rounded-full ${statusPillClasses(order.status).dot}`} />
+                            {order.status}
+                            <ChevronDown className={`w-3.5 h-3.5 transition-transform ${openOrderStatusMenu?.id === order.id ? "rotate-180" : ""}`} />
+                          </button>
+                          {openOrderStatusMenu?.id === order.id && (
+                            <div className="order-status-options fixed z-50 min-w-[178px] overflow-hidden rounded-xl border border-[#D9C08B] bg-[#FFFDF7] p-1.5 shadow-xl" style={{ top: openOrderStatusMenu.top, right: openOrderStatusMenu.right }} role="listbox">
+                              {[order.status, ...(ORDER_STATUS_TRANSITIONS[order.status] || [])].map((status) => {
+                                const isCurrent = status === order.status;
+                                const styles = statusPillClasses(status);
+                                return (
+                                  <button key={status} type="button" role="option" aria-selected={isCurrent} onClick={() => { if (!isCurrent) handleUpdateOrderStatus(order.id, status); setOpenOrderStatusMenu(null); }} className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-start text-sm font-bold ${isCurrent ? "bg-[#FBF1D9] text-[#1F4D2B]" : "text-[#1F4D2B]"}`}>
+                                    <span className="flex items-center gap-2"><span className={`w-2 h-2 rounded-full ${styles.dot}`} />{status}</span>
+                                    {isCurrent && <Check className="w-3.5 h-3.5 text-[#1F4D2B]" />}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-sm">
+                        <span className="font-bold text-[#1F4D2B]">{order.fullName}</span>
+                        <span className="font-extrabold text-[#6B1B2A] tabular-nums">{order.totalEgp.toLocaleString("en-US")} ج.م</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[13px] font-semibold text-[#6B1B2A]">
+                        <span dir="ltr" className="tabular-nums">{order.whatsapp}</span>
+                        <span>{order.governorate}</span>
+                      </div>
+                      <div className="flex items-center gap-2 pt-1 border-t border-[#E6D5AD]/70">
+                        {NEXT_ORDER_STEP[order.status] && (
+                          <button type="button" onClick={() => { const next = NEXT_ORDER_STEP[order.status]; if (next) handleUpdateOrderStatus(order.id, next.status); }} className="flex-1 py-2.5 rounded-xl bg-[#1F4D2B] text-[#FBF1D9] text-sm font-bold">
+                            {NEXT_ORDER_STEP[order.status]?.label} ←
+                          </button>
+                        )}
+                        <div className="flex items-center gap-2 ms-auto">
+                        <a href={buildOrderWhatsappUrl(order)} target="_blank" rel="noopener noreferrer" title="واتساب العميل بتفاصيل الطلب" className="w-11 h-11 rounded-xl border border-[#1F4D2B]/30 text-[#1F4D2B] flex items-center justify-center"><WhatsAppIcon className="w-[22px] h-[22px]" /></a>
+                        <button type="button" onClick={() => setSelectedOrder(order)} title="عرض التفاصيل" className="w-11 h-11 rounded-xl border border-[#E6D5AD] text-[#1F4D2B] flex items-center justify-center"><Eye className="w-5 h-5" /></button>
+                        <button type="button" onClick={() => { if (confirm(`هل تريد حذف الطلب ${order.orderNumber}؟`)) handleDeleteOrder(order.id); }} title="حذف" className="w-11 h-11 rounded-xl border border-[#6B1B2A]/30 text-[#6B1B2A] flex items-center justify-center"><Trash2 className="w-5 h-5" /></button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="admin-card overflow-hidden hidden md:block">
                   <div className="overflow-x-auto">
-                    <table className="w-full text-sm">
+                    <table className="w-full text-sm table-fixed">
+                      <colgroup><col style={{width:"16%"}} /><col style={{width:"17%"}} /><col style={{width:"13%"}} /><col style={{width:"10%"}} /><col style={{width:"9%"}} /><col style={{width:"19%"}} /><col style={{width:"16%"}} /></colgroup>
                       <thead className="bg-[#FBF1D9] text-[#6B1B2A] text-xs sm:text-sm">
                         <tr>
-                          <th className="py-3.5 px-4 text-start font-bold">الطلب</th>
-                          <th className="py-3.5 px-4 text-start font-bold">العميل</th>
-                          <th className="py-3.5 px-4 text-start font-bold">الواتساب</th>
-                          <th className="py-3.5 px-4 text-start font-bold">المحافظة</th>
-                          <th className="py-3.5 px-4 text-start font-bold">الإجمالي</th>
-                          <th className="py-3.5 px-4 text-start font-bold">الحالة</th>
-                          <th className="py-3.5 px-4 text-start font-bold">إجراءات</th>
+                          <th className="py-3.5 px-3 text-center font-bold">الطلب</th>
+                          <th className="py-3.5 px-3 text-center font-bold">العميل</th>
+                          <th className="py-3.5 px-3 text-center font-bold">الواتساب</th>
+                          <th className="py-3.5 px-3 text-center font-bold">المحافظة</th>
+                          <th className="py-3.5 px-3 text-center font-bold">الإجمالي</th>
+                          <th className="py-3.5 px-3 text-center font-bold">الحالة</th>
+                          <th className="py-3.5 px-3 text-center font-bold">إجراءات</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#E6D5AD]">
@@ -1413,26 +1506,26 @@ export default function App() {
                               key={order.id}
                               className="hover:bg-[#FBF1D9]/50 transition-colors"
                             >
-                              <td className="py-3.5 px-4 font-bold text-[#1F4D2B] tabular-nums">
+                              <td className="py-3.5 px-3 text-center align-middle font-bold text-[#1F4D2B] tabular-nums whitespace-nowrap">
                                 {order.orderNumber}
                               </td>
-                              <td className="py-3.5 px-4 font-bold text-[#1F4D2B]">
+                              <td className="py-3.5 px-3 text-center align-middle font-bold text-[#1F4D2B] whitespace-nowrap overflow-hidden text-ellipsis">
                                 {order.fullName}
                               </td>
                               <td
-                                className="py-3.5 px-4 text-sm font-semibold text-[#6B1B2A]"
+                                className="py-3.5 px-3 text-center align-middle text-sm font-semibold text-[#6B1B2A]"
                                 dir="ltr"
                               >
                                 {order.whatsapp}
                               </td>
-                              <td className="py-3.5 px-4 text-sm font-semibold text-[#1F4D2B]">
+                              <td className="py-3.5 px-3 text-center align-middle text-sm font-semibold text-[#1F4D2B]">
                                 {order.governorate}
                               </td>
-                              <td className="py-3.5 px-4 font-bold text-[#6B1B2A] tabular-nums">
+                              <td className="py-3.5 px-3 text-center align-middle font-bold text-[#6B1B2A] tabular-nums whitespace-nowrap">
                                 {order.totalEgp.toLocaleString("en-US")} ج.م
                               </td>
-                              <td className="py-3.5 px-4">
-                                <div className="flex items-center gap-1.5">
+                              <td className="py-3.5 px-3 text-center align-middle">
+                                <div className="flex items-center justify-center gap-1.5">
                                   <div className="order-status-menu relative">
                                     <button
                                       type="button"
@@ -1458,7 +1551,7 @@ export default function App() {
                                         <span className={`w-1.5 h-1.5 rounded-full ${statusPillClasses(order.status).dot}`} />
                                         {order.status}
                                       </span>
-                                      <i className={`fas fa-chevron-down text-[10px] transition-transform ${openOrderStatusMenu?.id === order.id ? "rotate-180" : ""}`} />
+                                      <ChevronDown className={`w-3.5 h-3.5 transition-transform ${openOrderStatusMenu?.id === order.id ? "rotate-180" : ""}`} />
                                     </button>
 
                                     {openOrderStatusMenu?.id === order.id && (
@@ -1490,7 +1583,7 @@ export default function App() {
                                                 <span className={`w-2 h-2 rounded-full ${styles.dot}`} />
                                                 {status}
                                               </span>
-                                              {isCurrent && <i className="fas fa-check text-[#1F4D2B] text-[10px]" />}
+                                              {isCurrent && <Check className="w-3.5 h-3.5 text-[#1F4D2B]" />}
                                             </button>
                                           );
                                         })}
@@ -1512,8 +1605,17 @@ export default function App() {
                                   )}
                                 </div>
                               </td>
-                              <td className="py-3.5 px-4">
-                                <div className="flex items-center gap-2">
+                              <td className="py-3.5 px-3 text-center align-middle">
+                                <div className="flex items-center justify-center gap-2">
+                                  <a
+                                    href={buildOrderWhatsappUrl(order)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="p-1.5 rounded-lg border border-[#1F4D2B]/30 text-[#1F4D2B] hover:bg-[#1F4D2B] hover:text-white transition-colors"
+                                    title="واتساب العميل بتفاصيل الطلب"
+                                  >
+                                    <WhatsAppIcon className="w-4 h-4" />
+                                  </a>
                                   <button
                                     type="button"
                                     onClick={() => setSelectedOrder(order)}
@@ -1553,9 +1655,9 @@ export default function App() {
             {/* ==================== PRODUCTS CRUD ==================== */}
             {section === "products" && (
               <div className="space-y-5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div>
-                    <h1 className="text-2xl sm:text-3xl font-bold text-[#1F4D2B]">
+                <div className="flex flex-row flex-wrap items-start sm:items-center justify-between gap-x-3 gap-y-1">
+                  <div className="flex-1 min-w-[190px]">
+                    <h1 className="text-[22px] sm:text-3xl font-bold text-[#1F4D2B] whitespace-nowrap">
                       إدارة المنتجات ({data.products.length})
                     </h1>
                     <p className="text-sm font-semibold text-[#6B1B2A] mt-1">
@@ -1568,14 +1670,14 @@ export default function App() {
                       setEditingProduct(null);
                       setProductModalOpen(true);
                     }}
-                    className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#B87A14] hover:bg-[#1F4D2B] text-white text-sm font-bold shadow-sm transition-colors"
+                    className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#B87A14] hover:bg-[#1F4D2B] text-white text-sm font-bold shadow-sm transition-colors"
                   >
                     <Plus className="w-4 h-4" />
-                    <span>إضافة منتج جديد</span>
+                    <span className="sm:hidden">منتج جديد</span><span className="hidden sm:inline">إضافة منتج جديد</span>
                   </button>
                 </div>
 
-                <div className="admin-card p-4">
+                <div className="admin-card p-3 sm:p-4">
                   <div className="relative max-w-md">
                     <Search className="w-4 h-4 text-[#6B1B2A] absolute top-1/2 -translate-y-1/2 start-3" />
                     <input
@@ -1598,7 +1700,29 @@ export default function App() {
                     </p>
                   </div>
                 ) : (
-                  <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                  <>
+                  {/* Phone product rows */}
+                  <div className="admin-card divide-y divide-[#E6D5AD]/70 sm:hidden">
+                    {filteredProducts.map((product) => {
+                      const isPublished = product.active !== false;
+                      return (
+                        <div key={product.id} className={`p-3 flex items-center gap-3 ${isPublished ? "" : "opacity-75"}`}>
+                          <img src={resolveAdminImageUrl(product.image, API_BASE)} alt={product.titleAr} className="w-24 h-24 rounded-xl object-cover border border-[#E6D5AD] shrink-0" />
+                          <div className="flex-1 min-w-0">
+                            <p className="font-extrabold text-[15px] text-[#1F4D2B] truncate">{product.titleAr}</p>
+                            <p className="text-xs font-semibold text-[#6B1B2A] truncate">{product.subtitleAr}</p>
+                            <p className="mt-1 text-sm"><span className="font-extrabold text-[#6B1B2A] tabular-nums">{product.priceEgp} ج.م</span><span className="text-[#1F4D2B] font-bold"> · المخزون: {product.stock}</span><span className={`font-bold ${isPublished ? "text-[#1F4D2B]" : "text-[#6B1B2A]"}`}> · {isPublished ? "منشور" : "مخفي"}</span></p>
+                            <div className="flex gap-1.5 mt-2.5">
+                              <button type="button" onClick={() => { setEditingProduct(product); setProductModalOpen(true); }} className="flex-1 h-9 rounded-lg border border-[#E6D5AD] bg-[#FBF1D9] text-[#1F4D2B] text-xs font-bold inline-flex items-center justify-center gap-1"><Edit3 className="w-3.5 h-3.5" />تعديل</button>
+                              <button type="button" onClick={() => handleToggleProductActive(product)} className="flex-1 h-9 rounded-lg border border-[#D9C08B] bg-white text-[#1F4D2B] text-xs font-bold inline-flex items-center justify-center gap-1">{isPublished ? <><EyeOff className="w-3.5 h-3.5" />إخفاء</> : <><Eye className="w-3.5 h-3.5" />نشر</>}</button>
+                              <button type="button" onClick={() => handleDeleteProduct(product)} className="flex-1 h-9 rounded-lg border border-[#6B1B2A]/30 text-[#6B1B2A] text-xs font-bold inline-flex items-center justify-center gap-1"><Trash2 className="w-3.5 h-3.5" />حذف</button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="hidden sm:grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
                     {filteredProducts.map((product) => {
                       const isPublished = product.active !== false;
                       return (
@@ -1710,27 +1834,28 @@ export default function App() {
                       );
                     })}
                   </div>
+                  </>
                 )}
               </div>
             )}
 
             {/* ==================== INVENTORY ==================== */}
             {section === "inventory" && (
-              <div className="space-y-5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-3 sm:space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
                   <div>
-                    <h1 className="text-2xl sm:text-3xl font-bold text-[#1F4D2B]">
+                    <h1 className="text-[22px] sm:text-3xl font-bold text-[#1F4D2B]">
                       إدارة المخزون
                     </h1>
                     <p className="text-sm font-semibold text-[#6B1B2A] mt-1">
                       تعديل سريع لكميات المنتجات المتاحة وتنبيهات النقص
                     </p>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex gap-2 w-full sm:w-auto">
                     <button
                       type="button"
                       onClick={() => setInventoryFilter("all")}
-                      className={`px-4 py-2 rounded-xl text-sm font-bold border ${
+                      className={`flex-1 sm:flex-none px-3 py-2 rounded-xl text-[13px] sm:text-sm font-bold border ${
                         inventoryFilter === "all"
                           ? "bg-[#1F4D2B] text-[#FBF1D9] border-[#1F4D2B]"
                           : "bg-[#FFFDF7] text-[#6B1B2A] border-[#D9C08B]"
@@ -1741,7 +1866,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setInventoryFilter("low")}
-                      className={`px-4 py-2 rounded-xl text-sm font-bold border ${
+                      className={`flex-1 sm:flex-none px-3 py-2 rounded-xl text-[13px] sm:text-sm font-bold border ${
                         inventoryFilter === "low"
                           ? "bg-[#6B1B2A] text-[#FBF1D9] border-[#6B1B2A]"
                           : "bg-[#FFFDF7] text-[#6B1B2A] border-[#D9C08B]"
@@ -1762,13 +1887,13 @@ export default function App() {
                     return (
                       <div
                         key={prod.id}
-                        className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                        className="p-3.5 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4"
                       >
                         <div className="flex items-center gap-3 flex-grow min-w-0">
                           <img
                             src={resolveAdminImageUrl(prod.image, API_BASE)}
                             alt={prod.titleAr}
-                            className="w-12 h-12 rounded-xl object-cover border border-[#E6D5AD] shrink-0"
+                            className="w-14 h-14 sm:w-12 sm:h-12 rounded-xl object-cover border border-[#E6D5AD] shrink-0"
                           />
                           <div className="flex-grow min-w-0">
                             <p className="font-bold text-sm text-[#1F4D2B]">
@@ -1790,28 +1915,28 @@ export default function App() {
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto justify-between sm:justify-start">
                           <button
                             type="button"
                             onClick={() => handleUpdateStock(prod, prod.stock - 1)}
-                            className="w-8 h-8 rounded-lg border border-[#E6D5AD] bg-[#FBF1D9] hover:bg-[#6B1B2A] hover:text-white font-bold text-sm"
+                            className="w-10 h-10 sm:w-8 sm:h-8 rounded-lg border border-[#E6D5AD] bg-[#FBF1D9] hover:bg-[#6B1B2A] hover:text-white font-bold text-sm"
                           >
                             -
                           </button>
-                          <span className="w-10 text-center font-bold text-sm tabular-nums">
+                          <span className="w-8 text-center font-bold text-sm tabular-nums">
                             {prod.stock}
                           </span>
                           <button
                             type="button"
                             onClick={() => handleUpdateStock(prod, prod.stock + 1)}
-                            className="w-8 h-8 rounded-lg border border-[#E6D5AD] bg-[#FBF1D9] hover:bg-[#1F4D2B] hover:text-white font-bold text-sm"
+                            className="w-10 h-10 sm:w-8 sm:h-8 rounded-lg border border-[#E6D5AD] bg-[#FBF1D9] hover:bg-[#1F4D2B] hover:text-white font-bold text-sm"
                           >
                             +
                           </button>
                           <button
                             type="button"
                             onClick={() => handleUpdateStock(prod, prod.stock + 10)}
-                            className="px-3 py-1.5 rounded-lg bg-[#1F4D2B] hover:bg-[#B87A14] text-[#FBF1D9] text-xs font-bold"
+                            className="px-3 h-10 sm:h-auto sm:py-1.5 rounded-lg bg-[#1F4D2B] hover:bg-[#B87A14] text-[#FBF1D9] text-xs font-bold"
                           >
                             +10 تزويد
                           </button>
@@ -1827,7 +1952,7 @@ export default function App() {
             {section === "customers" && (
               <div className="space-y-5">
                 <div>
-                  <h1 className="text-2xl sm:text-3xl font-bold text-[#1F4D2B]">
+                  <h1 className="text-[22px] sm:text-3xl font-bold text-[#1F4D2B]">
                     العملاء ({customers.length})
                   </h1>
                   <p className="text-sm font-semibold text-[#6B1B2A] mt-1">
@@ -1835,7 +1960,34 @@ export default function App() {
                   </p>
                 </div>
 
-                <div className="admin-card overflow-hidden">
+                {/* Phone customer cards */}
+                <div className="space-y-3 md:hidden">
+                  {customers.map((c) => {
+                    const digits = c.whatsapp.replace(/\D/g, "");
+                    const wa = digits.startsWith("0") ? `2${digits}` : digits;
+                    return (
+                      <div key={c.key} onClick={() => setSelectedCustomerKey(c.key)} className="admin-card p-4 space-y-3 cursor-pointer active:bg-[#FBF1D9]/60">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-extrabold text-[#1F4D2B]">{c.fullName}</span>
+                          <span className="font-extrabold text-[#6B1B2A] tabular-nums">{c.totalSpent.toLocaleString("en-US")} ج.م</span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 text-[13px] font-semibold text-[#6B1B2A]">
+                          <span dir="ltr" className="tabular-nums">{c.whatsapp}</span>
+                          <span className="text-[#1F4D2B]">{c.governorate}</span>
+                        </div>
+                        <div className="flex items-center gap-2 pt-1 border-t border-[#E6D5AD]/70">
+                          <span className="flex-1 text-sm font-bold text-[#1F4D2B]">الطلبات: <span className="tabular-nums">{c.ordersCount}</span></span>
+                          <a href={`https://wa.me/${wa}`} onClick={(e) => e.stopPropagation()} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#1F4D2B] text-[#FBF1D9] text-sm font-bold">
+                            <WhatsAppIcon className="w-[18px] h-[18px]" />
+                            <span>واتساب</span>
+                          </a>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="admin-card overflow-hidden hidden md:block">
                   <div className="overflow-x-auto">
                     <table className="w-full min-w-[760px] table-fixed text-sm">
                       <colgroup>
@@ -1861,7 +2013,7 @@ export default function App() {
                           const digits = c.whatsapp.replace(/\D/g, "");
                           const wa = digits.startsWith("0") ? `2${digits}` : digits;
                           return (
-                            <tr key={c.key} className="hover:bg-[#FBF1D9]/50">
+                            <tr key={c.key} onClick={() => setSelectedCustomerKey(c.key)} className="hover:bg-[#FBF1D9]/50 cursor-pointer" title="اضغط لعرض تفاصيل العميل">
                               <td className="py-3.5 px-4 text-center align-middle font-bold text-[#1F4D2B]">
                                 {c.fullName}
                               </td>
@@ -1883,11 +2035,12 @@ export default function App() {
                               <td className="py-3.5 px-4 text-center align-middle">
                                 <a
                                   href={`https://wa.me/${wa}`}
+                                  onClick={(e) => e.stopPropagation()}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1F4D2B] text-[#FBF1D9] text-xs font-bold hover:bg-[#B87A14]"
                                 >
-                                  <MessageCircle className="w-3.5 h-3.5" />
+                                  <WhatsAppIcon className="w-4 h-4" />
                                   <span>واتساب</span>
                                 </a>
                               </td>
@@ -1904,10 +2057,10 @@ export default function App() {
             {/* ==================== HARVEST ==================== */}
             {section === "harvest" && (
               <div className="space-y-5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div>
-                    <h1 className="text-2xl sm:text-3xl font-bold text-[#1F4D2B]">
-                      سجل الحصاد والدفعات
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <h1 className="text-[20px] sm:text-3xl font-bold text-[#1F4D2B]">
+                      سجل الحصاد
                     </h1>
                     <p className="text-sm font-semibold text-[#6B1B2A] mt-1">
                       متابعة دفعات الفرز والمناحل الموسمية لعسل جاد
@@ -1916,17 +2069,17 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setHarvestFormOpen((v) => !v)}
-                    className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#B87A14] text-white text-sm font-bold"
+                    className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#B87A14] text-white text-sm font-bold"
                   >
                     <Plus className="w-4 h-4" />
-                    <span>تسجيل دفعة حصاد</span>
+                    <span className="whitespace-nowrap">دفعة جديدة</span>
                   </button>
                 </div>
 
                 {harvestFormOpen && (
                   <form
                     onSubmit={handleAddHarvest}
-                    className="admin-card p-5 grid sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end"
+                    className="admin-card p-4 sm:p-5 grid sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end [&_input]:text-base sm:[&_input]:text-xs [&_input]:py-2.5"
                   >
                     <div>
                       <label className="block text-xs font-bold mb-1">كود الدفعة</label>
@@ -1979,7 +2132,24 @@ export default function App() {
                   </form>
                 )}
 
-                <div className="admin-card overflow-hidden">
+                <div className="space-y-2.5 md:hidden">
+                  {data.harvests.length === 0 && <div className="admin-card p-4 text-sm font-bold text-[#6B1B2A]">لسه مفيش دفعات حصاد متسجلة</div>}
+                  {data.harvests.map((h: HarvestBatch) => (
+                    <div key={h.id} className="admin-card p-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-[#1F4D2B]">{h.batchCode}</span>
+                        <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-[#EEF5F0] text-[#1F4D2B]">{h.status}</span>
+                      </div>
+                      <div className="mt-1.5 text-sm font-semibold">{h.honeyType} • {h.apiaryName}</div>
+                      <div className="mt-1 flex items-center justify-between">
+                        <span className="font-bold text-[#6B1B2A]">{h.quantityKg} كجم</span>
+                        <span className="text-xs">{h.date}</span>
+                        <button type="button" onClick={() => handleDeleteHarvest(h.id)} className="text-[#6B1B2A] p-1"><Trash2 className="w-4 h-4" /></button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="admin-card overflow-hidden hidden md:block">
                   <table className="w-full text-sm">
                     <thead className="bg-[#FBF1D9]/80 text-[#6B1B2A] text-xs">
                       <tr>
@@ -2029,8 +2199,8 @@ export default function App() {
               <div className="space-y-5">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h1 className="text-2xl sm:text-3xl font-bold text-[#1F4D2B]">
-                      التقارير والإحصائيات
+                    <h1 className="text-[20px] sm:text-3xl font-bold text-[#1F4D2B]">
+                      التقارير
                     </h1>
                     <p className="text-sm font-semibold text-[#6B1B2A] mt-1">
                       توزيع المبيعات حسب المحافظات وحالات الطلبات
@@ -2042,14 +2212,14 @@ export default function App() {
                     className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#1F4D2B] text-[#FBF1D9] text-sm font-bold"
                   >
                     <Download className="w-4 h-4" />
-                    <span>تصدير تقرير الطلبات</span>
+                    <span className="whitespace-nowrap">تصدير</span>
                   </button>
                 </div>
 
                 <div className="grid md:grid-cols-2 gap-5">
-                  <div className="admin-card p-6 space-y-4">
-                    <h2 className="font-bold text-lg text-[#1F4D2B]">
-                      توزيع الطلبات حسب المحافظة
+                  <div className="admin-card p-4 sm:p-6 space-y-3.5">
+                    <h2 className="font-bold text-base sm:text-lg text-[#1F4D2B]">
+                      المبيعات حسب المحافظة
                     </h2>
                     {Object.entries(
                       data.orders.reduce<Record<string, number>>((acc, o) => {
@@ -2081,8 +2251,8 @@ export default function App() {
                     })}
                   </div>
 
-                  <div className="admin-card p-6 space-y-4">
-                    <h2 className="font-bold text-lg text-[#1F4D2B]">
+                  <div className="admin-card p-4 sm:p-6 space-y-3">
+                    <h2 className="font-bold text-base sm:text-lg text-[#1F4D2B]">
                       ملخص حالات الطلبات
                     </h2>
                     {ORDER_STATUSES.map((st) => {
@@ -2111,7 +2281,7 @@ export default function App() {
               <div className="space-y-5 max-w-2xl">
                 <div>
                   <h1 className="text-2xl sm:text-3xl font-bold text-[#1F4D2B]">
-                    إعدادات المتجر والتواصل
+                    إعدادات المتجر
                   </h1>
                   <p className="text-sm font-semibold text-[#6B1B2A] mt-1">
                     تحكّم في تكلفة الشحن ورقم الواتساب ورابط صفحة الفيسبوك الظاهرين في المتجر
@@ -2141,7 +2311,7 @@ export default function App() {
                       placeholder="مثال: 01012345678 أو 201012345678"
                       className="w-full px-3.5 py-2.5 rounded-xl border border-[#D9C08B] bg-white text-sm text-[#1F4D2B] focus:outline-none focus:border-[#1F4D2B]"
                     />
-                    <p className="text-xs font-medium text-[#6B1B2A] mt-1.5">
+                    <p className="hidden sm:block text-xs font-medium text-[#6B1B2A] mt-1.5">
                       اكتب رقم مصر المحلي مثل{" "}
                       <span dir="ltr" className="font-bold">
                         01012345678
@@ -2215,7 +2385,7 @@ export default function App() {
                     <button
                       type="submit"
                       disabled={savingSettings}
-                      className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-[#1F4D2B] hover:bg-[#6B1B2A] text-[#FBF1D9] text-sm font-bold transition-colors shadow-sm"
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 sm:py-2.5 rounded-xl bg-[#1F4D2B] hover:bg-[#6B1B2A] text-[#FBF1D9] text-sm font-bold transition-colors shadow-sm"
                     >
                       <Save className="w-4 h-4" />
                       <span>
@@ -2261,27 +2431,17 @@ export default function App() {
         </div>
       </footer>
 
-      {/* Mobile Drawer */}
+      {/* Mobile floating dropdown, matching the storefront phone menu */}
       {mobileMenuOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/40 lg:hidden"
+          className="fixed inset-0 z-50 lg:hidden"
           onClick={() => setMobileMenuOpen(false)}
         >
           <div
-            className="w-72 h-full bg-[#FBF1D9] p-5 shadow-xl"
+            className="admin-menu-dropdown absolute right-3 top-[72px] w-[min(240px,calc(100vw-24px))] max-h-[calc(100dvh-88px)] overflow-y-auto rounded-3xl bg-white p-2 shadow-[0_18px_45px_rgba(31,77,43,0.22)] border border-[#E6D5AD]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between mb-4">
-              <span className="font-bold text-base text-[#1F4D2B]">القائمة</span>
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(false)}
-                className="p-1.5 rounded-lg border border-[#E6D5AD]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            {renderSidebarContent()}
+            {renderSidebarContent(true)}
           </div>
         </div>
       )}
@@ -2299,6 +2459,71 @@ export default function App() {
         }}
         onSave={handleSaveProduct}
       />
+
+
+      {/* Customer Details Modal */}
+      {selectedCustomerKey && (() => {
+        const cust = customers.find((c) => c.key === selectedCustomerKey);
+        if (!cust) return null;
+        const custOrders = data.orders.filter((o) => (o.whatsapp || o.fullName) === cust.key);
+        const bought = new Map<string, number>();
+        for (const o of custOrders) for (const it of o.items) bought.set(it.name, (bought.get(it.name) || 0) + it.quantity);
+        const boughtList = Array.from(bought.entries()).sort((a, b) => b[1] - a[1]);
+        const digits = cust.whatsapp.replace(/\D/g, "");
+        const wa = digits.startsWith("0") ? `2${digits}` : digits;
+        return (
+          <div className="fixed inset-0 z-[90] bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => setSelectedCustomerKey(null)}>
+            <div className="customer-detail-modal w-full sm:max-w-lg max-h-[88dvh] overflow-y-auto bg-[#FFFDF7] rounded-t-3xl sm:rounded-3xl border border-[#E6D5AD] shadow-2xl" onClick={(e) => e.stopPropagation()}>
+              <div className="sticky top-0 bg-[#FFFDF7] px-5 pt-5 pb-3 border-b border-[#E6D5AD]/70 flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 className="text-lg font-extrabold text-[#1F4D2B] truncate">{cust.fullName}</h2>
+                  <p className="text-[13px] font-semibold text-[#6B1B2A] mt-0.5">
+                    <span dir="ltr" className="tabular-nums">{cust.whatsapp}</span> · {cust.governorate}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <a href={`https://wa.me/${wa}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#1F4D2B] text-[#FBF1D9] text-[13px] font-bold">
+                    <WhatsAppIcon className="w-4 h-4" /> واتساب
+                  </a>
+                  <button type="button" onClick={() => setSelectedCustomerKey(null)} aria-label="إغلاق" className="w-9 h-9 rounded-xl border border-[#E6D5AD] text-[#6B1B2A] flex items-center justify-center"><X className="w-4 h-4" /></button>
+                </div>
+              </div>
+              <div className="px-5 py-4 space-y-4">
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-2xl bg-[#FBF1D9] py-2.5 px-1"><p className="text-base font-extrabold text-[#1F4D2B] tabular-nums">{cust.ordersCount}</p><p className="text-[11px] font-bold text-[#6B1B2A]">طلب</p></div>
+                  <div className="rounded-2xl bg-[#FBF1D9] py-2.5 px-1"><p className="text-base font-extrabold text-[#1F4D2B] tabular-nums">{cust.totalSpent.toLocaleString("en-US")} ج.م</p><p className="text-[11px] font-bold text-[#6B1B2A]">مشتريات مستلمة</p></div>
+                  <div className="rounded-2xl bg-[#FBF1D9] py-2.5 px-1"><p className="text-base font-extrabold text-[#1F4D2B] tabular-nums">{boughtList.reduce((n, [, q]) => n + q, 0)}</p><p className="text-[11px] font-bold text-[#6B1B2A]">قطعة اشتراها</p></div>
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold text-[#1F4D2B] mb-2">اشترى إيه</h3>
+                  <div className="flex flex-wrap gap-1.5">
+                    {boughtList.map(([name, qty]) => (
+                      <span key={name} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border border-[#E6D5AD] bg-white text-[13px] font-bold text-[#1F4D2B]">{name} <span className="text-[#B87A14] tabular-nums">×{qty}</span></span>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold text-[#1F4D2B] mb-2">طلباته</h3>
+                  <div className="divide-y divide-[#E6D5AD]/70 rounded-2xl border border-[#E6D5AD]/70 overflow-hidden">
+                    {custOrders.map((o) => (
+                      <button key={o.id} type="button" onClick={() => { setSelectedCustomerKey(null); setSelectedOrder(o); }} className="w-full flex items-center justify-between gap-2 px-3.5 py-3 bg-white hover:bg-[#FBF1D9]/60 text-start">
+                        <span className="min-w-0">
+                          <span className="block text-[13px] font-extrabold text-[#1F4D2B] tabular-nums" dir="ltr">{o.orderNumber}</span>
+                          <span className="block text-xs font-semibold text-[#6B1B2A] truncate">{o.items.map((it) => `${it.name} ×${it.quantity}`).join("، ")}</span>
+                        </span>
+                        <span className="shrink-0 text-end">
+                          <span className="block text-[13px] font-extrabold text-[#6B1B2A] tabular-nums">{o.totalEgp.toLocaleString("en-US")} ج.م</span>
+                          <span className="block text-[11px] font-bold text-[#B87A14]">{o.status}</span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Order Details Modal */}
       <OrderDetailModal

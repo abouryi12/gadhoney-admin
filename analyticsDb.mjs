@@ -293,6 +293,56 @@ export function createAnalyticsDb(dataDir, filename = "analytics.db", options = 
     return new Date(Date.now() - clampDays(days) * 24 * 60 * 60 * 1000).toISOString();
   }
 
+  // Custom date range (من تاريخ لحد تاريخ): from/to are YYYY-MM-DD, end day inclusive.
+  function parseDateKey(value) {
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+    const [y, m, d] = value.split("-").map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+    return dt;
+  }
+  function dateKeyOf(dt) { return dt.toISOString().slice(0, 10); }
+  function resolveRange({ days = 30, from = null, to = null } = {}) {
+    const fromDt = parseDateKey(from);
+    const toDt = parseDateKey(to);
+    if (fromDt && toDt) {
+      let start = fromDt, end = toDt;
+      if (start > end) [start, end] = [end, start];
+      const MAX_RANGE_DAYS = 1096;
+      let rangeDays = Math.round((end - start) / 86400000) + 1;
+      if (rangeDays > MAX_RANGE_DAYS) {
+        start = new Date(end.getTime() - (MAX_RANGE_DAYS - 1) * 86400000);
+        rangeDays = MAX_RANGE_DAYS;
+      }
+      return {
+        custom: true,
+        from: dateKeyOf(start),
+        to: dateKeyOf(end),
+        startIso: `${dateKeyOf(start)}T00:00:00.000Z`,
+        endIso: new Date(end.getTime() + 86400000).toISOString(),
+        endDate: end,
+        rangeDays,
+        days: rangeDays,
+      };
+    }
+    const d = clampDays(days);
+    const today = new Date();
+    const endDate = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
+    return {
+      custom: false, from: null, to: null,
+      startIso: cutoffIso(d), endIso: null, endDate, rangeDays: d, days: d,
+    };
+  }
+  // SQL fragment + params for created_at within range.
+  function rangeWhere(range) {
+    return range.endIso
+      ? { sql: "created_at >= ? AND created_at < ?", params: [range.startIso, range.endIso] }
+      : { sql: "created_at >= ?", params: [range.startIso] };
+  }
+  function inRange(ts, range) {
+    return ts >= range.startIso && (!range.endIso || ts < range.endIso);
+  }
+
   let lastPruneAt = 0;
   function pruneAnalytics(force = false) {
     const now = Date.now();
@@ -583,11 +633,8 @@ export function createAnalyticsDb(dataDir, filename = "analytics.db", options = 
     return Number(res?.changes || 0) > 0;
   }
 
-  function computeCodOrderMetrics(orders, cutoff) {
-    const periodOrders = orders.filter((o) => {
-      const ts = o.createdAt || "";
-      return ts >= cutoff;
-    });
+  function computeCodOrderMetrics(orders, range) {
+    const periodOrders = orders.filter((o) => inRange(o.createdAt || "", range));
 
     const submittedOrders = periodOrders.length;
     const preparingOrders = periodOrders.filter((o) =>
@@ -670,9 +717,11 @@ export function createAnalyticsDb(dataDir, filename = "analytics.db", options = 
     };
   }
 
-  function getSummary({ days = 30, orders = [] } = {}) {
-    const d = clampDays(days);
-    const cutoff = cutoffIso(d);
+  function getSummary({ days = 30, from = null, to = null, orders = [] } = {}) {
+    const range = resolveRange({ days, from, to });
+    const d = range.days;
+    const cutoff = range.startIso;
+    const rw = rangeWhere(range);
 
     const countsRow = db
       .prepare(
@@ -686,11 +735,11 @@ export function createAnalyticsDb(dataDir, filename = "analytics.db", options = 
            SUM(CASE WHEN event_name = 'checkout_started' THEN 1 ELSE 0 END) AS totalCheckoutStarted,
            SUM(CASE WHEN event_name = 'checkout_abandoned' THEN 1 ELSE 0 END) AS totalCheckoutAbandoned
          FROM analytics_events
-         WHERE created_at >= ?`
+         WHERE ${rw.sql}`
       )
-      .get(cutoff);
+      .get(...rw.params);
 
-    const cod = computeCodOrderMetrics(orders, cutoff);
+    const cod = computeCodOrderMetrics(orders, range);
     const totalVisitors = Number(countsRow?.totalVisitors || 0);
     const conversionRate =
       totalVisitors > 0
@@ -701,11 +750,11 @@ export function createAnalyticsDb(dataDir, filename = "analytics.db", options = 
         ? Math.round((cod.deliveredOrders / totalVisitors) * 10000) / 100
         : 0;
 
-    // Daily realized vs submitted series for the last min(d, 30) days
-    const chartDaysCount = Math.min(d, 14);
+    // Daily series: last 14 days for presets, last 31 days of a custom range.
+    const chartDaysCount = range.custom ? Math.min(range.rangeDays, 31) : Math.min(d, 14);
     const dailySeries = [];
     for (let i = chartDaysCount - 1; i >= 0; i--) {
-      const dayDate = new Date(Date.now() - i * 86400 * 1000);
+      const dayDate = new Date(range.endDate.getTime() - i * 86400 * 1000);
       const dayKey = dayDate.toISOString().slice(0, 10);
       const dayOrders = orders.filter((o) => (o.createdAt || "").slice(0, 10) === dayKey);
       const deliveredRev = dayOrders
@@ -716,7 +765,7 @@ export function createAnalyticsDb(dataDir, filename = "analytics.db", options = 
         .reduce((s, o) => s + (Number(o.totalEgp) || 0), 0);
       dailySeries.push({
         date: dayKey,
-        dayNumber: dayDate.getDate(),
+        dayNumber: dayDate.getUTCDate(),
         submittedOrders: dayOrders.length,
         deliveredOrders: dayOrders.filter((o) => o.status === "تم التسليم").length,
         realizedRevenueEgp: deliveredRev,
@@ -726,6 +775,8 @@ export function createAnalyticsDb(dataDir, filename = "analytics.db", options = 
 
     return {
       days: d,
+      from: range.from,
+      to: range.to,
       cutoff,
       totalVisitors,
       totalPageViews: Number(countsRow?.totalPageViews || 0),
@@ -760,10 +811,11 @@ export function createAnalyticsDb(dataDir, filename = "analytics.db", options = 
     };
   }
 
-  function getFunnel({ days = 30, orders = [] } = {}) {
-    const d = clampDays(days);
-    const cutoff = cutoffIso(d);
-    const cod = computeCodOrderMetrics(orders, cutoff);
+  function getFunnel({ days = 30, from = null, to = null, orders = [] } = {}) {
+    const range = resolveRange({ days, from, to });
+    const d = range.days;
+    const rw = rangeWhere(range);
+    const cod = computeCodOrderMetrics(orders, range);
 
     const rows = db
       .prepare(
@@ -775,9 +827,9 @@ export function createAnalyticsDb(dataDir, filename = "analytics.db", options = 
            COUNT(DISTINCT CASE WHEN event_name = 'checkout_abandoned' THEN session_id END) AS checkoutAbandoners,
            COUNT(DISTINCT CASE WHEN event_name = 'order_submitted' THEN session_id END) AS sessionSubmittedOrders
          FROM analytics_events
-         WHERE created_at >= ?`
+         WHERE ${rw.sql}`
       )
-      .get(cutoff);
+      .get(...rw.params);
 
     const visitors = Number(rows?.visitors || 0);
     const productViewers = Number(rows?.productViewers || 0);
@@ -798,6 +850,8 @@ export function createAnalyticsDb(dataDir, filename = "analytics.db", options = 
 
     return {
       days: d,
+      from: range.from,
+      to: range.to,
       steps,
       checkoutAbandoners,
       cancelledOrders: cod.cancelledOrders,
@@ -806,10 +860,11 @@ export function createAnalyticsDb(dataDir, filename = "analytics.db", options = 
     };
   }
 
-  function getProducts({ days = 30, products = [], orders = [] } = {}) {
-    const d = clampDays(days);
-    const cutoff = cutoffIso(d);
-    const periodOrders = orders.filter((o) => (o.createdAt || "") >= cutoff);
+  function getProducts({ days = 30, from = null, to = null, products = [], orders = [] } = {}) {
+    const range = resolveRange({ days, from, to });
+    const d = range.days;
+    const rw = rangeWhere(range);
+    const periodOrders = orders.filter((o) => inRange(o.createdAt || "", range));
 
     const eventRows = db
       .prepare(
@@ -820,10 +875,10 @@ export function createAnalyticsDb(dataDir, filename = "analytics.db", options = 
            SUM(CASE WHEN event_name = 'add_to_cart' THEN 1 ELSE 0 END) AS addToCarts,
            SUM(CASE WHEN event_name = 'remove_from_cart' THEN 1 ELSE 0 END) AS removeFromCarts
          FROM analytics_events
-         WHERE created_at >= ? AND product_id IS NOT NULL
+         WHERE ${rw.sql} AND product_id IS NOT NULL
          GROUP BY product_id`
       )
-      .all(cutoff);
+      .all(...rw.params);
 
     const evMap = new Map(eventRows.map((r) => [String(r.product_id), r]));
     const orderStatsMap = new Map();
@@ -900,12 +955,13 @@ export function createAnalyticsDb(dataDir, filename = "analytics.db", options = 
 
     items.sort((a, b) => b.views - a.views || b.addToCarts - a.addToCarts || b.deliveredUnits - a.deliveredUnits);
 
-    return { days: d, items };
+    return { days: d, from: range.from, to: range.to, items };
   }
 
-  function getTraffic({ days = 30 } = {}) {
-    const d = clampDays(days);
-    const cutoff = cutoffIso(d);
+  function getTraffic({ days = 30, from = null, to = null } = {}) {
+    const range = resolveRange({ days, from, to });
+    const d = range.days;
+    const rw = rangeWhere(range);
 
     const rawDaily = db
       .prepare(
@@ -914,22 +970,22 @@ export function createAnalyticsDb(dataDir, filename = "analytics.db", options = 
            COUNT(DISTINCT session_id) AS visits,
            SUM(CASE WHEN event_name = 'page_view' THEN 1 ELSE 0 END) AS pageViews
          FROM analytics_events
-         WHERE created_at >= ?
+         WHERE ${rw.sql}
          GROUP BY substr(created_at, 1, 10)
          ORDER BY date ASC`
       )
-      .all(cutoff);
+      .all(...rw.params);
 
     const dailyMap = new Map(rawDaily.map((r) => [r.date, r]));
-    const trendDays = Math.min(d, 30);
+    const trendDays = range.custom ? Math.min(range.rangeDays, 31) : Math.min(d, 30);
     const daily = [];
     for (let i = trendDays - 1; i >= 0; i--) {
-      const dt = new Date(Date.now() - i * 86400 * 1000);
+      const dt = new Date(range.endDate.getTime() - i * 86400 * 1000);
       const key = dt.toISOString().slice(0, 10);
       const rec = dailyMap.get(key);
       daily.push({
         date: key,
-        dayNumber: dt.getDate(),
+        dayNumber: dt.getUTCDate(),
         visits: Number(rec?.visits || 0),
         pageViews: Number(rec?.pageViews || 0),
       });
@@ -942,12 +998,12 @@ export function createAnalyticsDb(dataDir, filename = "analytics.db", options = 
            COUNT(*) AS views,
            COUNT(DISTINCT session_id) AS uniqueVisitors
          FROM analytics_events
-         WHERE created_at >= ? AND event_name = 'page_view'
+         WHERE ${rw.sql} AND event_name = 'page_view'
          GROUP BY path
          ORDER BY views DESC
          LIMIT 15`
       )
-      .all(cutoff)
+      .all(...rw.params)
       .map((r) => ({
         path: r.path,
         views: Number(r.views || 0),
@@ -960,11 +1016,11 @@ export function createAnalyticsDb(dataDir, filename = "analytics.db", options = 
            COALESCE(device_type, 'desktop') AS deviceType,
            COUNT(DISTINCT session_id) AS sessions
          FROM analytics_events
-         WHERE created_at >= ?
+         WHERE ${rw.sql}
          GROUP BY deviceType
          ORDER BY sessions DESC`
       )
-      .all(cutoff)
+      .all(...rw.params)
       .map((r) => ({
         deviceType: r.deviceType,
         sessions: Number(r.sessions || 0),
@@ -974,10 +1030,10 @@ export function createAnalyticsDb(dataDir, filename = "analytics.db", options = 
     const searchRows = db
       .prepare(
         `SELECT metadata_json FROM analytics_events
-         WHERE created_at >= ? AND event_name = 'search_performed' AND metadata_json IS NOT NULL
+         WHERE ${rw.sql} AND event_name = 'search_performed' AND metadata_json IS NOT NULL
          ORDER BY created_at DESC LIMIT 500`
       )
-      .all(cutoff);
+      .all(...rw.params);
 
     const searchMap = new Map();
     for (const row of searchRows) {
@@ -1000,10 +1056,10 @@ export function createAnalyticsDb(dataDir, filename = "analytics.db", options = 
     const abandonRows = db
       .prepare(
         `SELECT event_name, metadata_json FROM analytics_events
-         WHERE created_at >= ? AND event_name IN ('checkout_abandoned', 'checkout_validation_failed')
+         WHERE ${rw.sql} AND event_name IN ('checkout_abandoned', 'checkout_validation_failed')
          ORDER BY created_at DESC LIMIT 500`
       )
-      .all(cutoff);
+      .all(...rw.params);
 
     const abandonPointMap = new Map();
     let abandonedCount = 0;
@@ -1028,6 +1084,8 @@ export function createAnalyticsDb(dataDir, filename = "analytics.db", options = 
 
     return {
       days: d,
+      from: range.from,
+      to: range.to,
       daily,
       topPages,
       devices,

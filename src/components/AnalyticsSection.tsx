@@ -34,6 +34,7 @@ import {
 } from "../security";
 
 interface AnalyticsSectionProps {
+  view?: "analytics" | "feedback";
   apiBase: string;
   token: string;
   onUnauthorized: () => void;
@@ -58,12 +59,18 @@ const ABANDON_POINT_LABELS: Record<string, { ar: string; en: string }> = {
 };
 
 export default function AnalyticsSection({
+  view = "analytics",
   apiBase,
   token,
   onUnauthorized,
   onFeedbackChanged,
 }: AnalyticsSectionProps) {
   const [days, setDays] = useState<7 | 30 | 90>(30);
+  const [fromInput, setFromInput] = useState(() => new Date().toISOString().slice(0, 10));
+  const [toInput, setToInput] = useState(() => new Date().toISOString().slice(0, 10));
+  const [openPicker, setOpenPicker] = useState<string | null>(null);
+  const [showRange, setShowRange] = useState(false);
+  const [customRange, setCustomRange] = useState<{ from: string; to: string } | null>(null);
   const [lang, setLang] = useState<"ar" | "en">("ar");
   const [feedbackFilter, setFeedbackFilter] = useState<"all" | "pending" | "reviewed">("all");
   const [loading, setLoading] = useState(true);
@@ -93,12 +100,15 @@ export default function AnalyticsSection({
     setLoading(true);
     setError("");
     try {
+      const periodQuery = customRange
+        ? `from=${customRange.from}&to=${customRange.to}`
+        : `days=${days}`;
       const [sumData, funData, prodData, trafData, fbData] = await Promise.all([
-        authFetch(`${apiBase}/analytics/summary?days=${days}`),
-        authFetch(`${apiBase}/analytics/funnel?days=${days}`),
-        authFetch(`${apiBase}/analytics/products?days=${days}`),
-        authFetch(`${apiBase}/analytics/traffic?days=${days}`),
-        authFetch(`${apiBase}/feedback?days=${days}&status=${feedbackFilter}`),
+        authFetch(`${apiBase}/analytics/summary?${periodQuery}`),
+        authFetch(`${apiBase}/analytics/funnel?${periodQuery}`),
+        authFetch(`${apiBase}/analytics/products?${periodQuery}`),
+        authFetch(`${apiBase}/analytics/traffic?${periodQuery}`),
+        authFetch(`${apiBase}/feedback?days=3650&status=${feedbackFilter}`),
       ]);
       setSummary(sumData);
       setFunnel(funData);
@@ -116,7 +126,7 @@ export default function AnalyticsSection({
     } finally {
       setLoading(false);
     }
-  }, [apiBase, authFetch, days, feedbackFilter, isAr]);
+  }, [apiBase, authFetch, days, customRange, feedbackFilter, isAr]);
 
   useEffect(() => {
     loadAll();
@@ -229,30 +239,66 @@ export default function AnalyticsSection({
   );
   const maxFunnelCount = Math.max(1, ...(funnel?.steps.map((s) => s.count) || [1]));
 
+  const todayParts = new Date();
+  const dateSelects = (value: string, setValue: (v: string) => void, id: string) => {
+    const [y, m, d] = value.split("-").map(Number);
+    const update = (yy: number, mm: number, dd: number) => {
+      const day = Math.min(dd, new Date(yy, mm, 0).getDate());
+      setValue(`${yy}-${String(mm).padStart(2, "0")}-${String(day).padStart(2, "0")}`);
+      setOpenPicker(null);
+    };
+    const btn = "h-8 min-w-[44px] rounded-lg bg-[#FBF1D9] px-2 text-xs font-bold text-[#1F4D2B] inline-flex items-center justify-center gap-1";
+    const panel = "absolute top-full mt-1 z-50 rounded-xl border border-[#D9C08B] bg-[#FFFDF7] p-2 shadow-lg";
+    const cell = (active: boolean) => `h-8 rounded-lg text-xs font-bold ${active ? "bg-[#1F4D2B] text-[#FBF1D9]" : "text-[#1F4D2B] hover:bg-[#FBF1D9]"}`;
+    const picker = (key: string, label: number, options: number[], cols: string, onPick: (n: number) => void) => (
+      <span className="relative inline-flex">
+        <button type="button" className={btn} onClick={() => setOpenPicker(openPicker === id + key ? null : id + key)}>{label}<span className="text-[9px]">▾</span></button>
+        {openPicker === id + key && (
+          <span className={`${panel} right-0 grid ${cols} gap-1 w-max`}>
+            {options.map((n) => <button key={n} type="button" className={cell(n === label)} onClick={() => onPick(n)}>{n}</button>)}
+          </span>
+        )}
+      </span>
+    );
+    return (
+      <span className="inline-flex items-center gap-1" dir="rtl">
+        {picker("d", d, Array.from({ length: 31 }, (_, i) => i + 1), "grid-cols-7", (n) => update(y, m, n))}
+        <span className="text-[#6B1B2A]">/</span>
+        {picker("m", m, Array.from({ length: 12 }, (_, i) => i + 1), "grid-cols-4", (n) => update(y, n, d))}
+        <span className="text-[#6B1B2A]">/</span>
+        {picker("y", y, Array.from({ length: 6 }, (_, i) => todayParts.getFullYear() - 4 + i), "grid-cols-3", (n) => update(n, m, d))}
+      </span>
+    );
+  };
   return (
     <div className="analytics-section space-y-6" dir={isAr ? "rtl" : "ltr"}>
       {/* Header & Controls */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-[#1F4D2B]">
-            {isAr ? "التحليلات وسلوك العملاء" : "Customer Behavior & COD Analytics"}
+          <h1 className="text-[22px] sm:text-3xl font-bold whitespace-nowrap text-[#1F4D2B]">
+            {view === "feedback" ? (isAr ? "آراء وتقييمات العملاء" : "Customer Feedback") : isAr ? "التحليلات" : "Customer Behavior & COD Analytics"}
           </h1>
           <p className="text-sm font-semibold text-[#6B1B2A] mt-1">
-            {isAr
-              ? "بيانات حقيقية من قاعدة البيانات — الإيراد المحقَّق يشمل الطلبات المُسلَّمة فقط"
-              : "Database-backed metrics — Realized revenue includes delivered orders only"}
+            {view === "feedback"
+              ? isAr
+                ? "راجع آراء العملاء ووافق على نشرها في الموقع"
+                : "Review customer feedback and approve it for publishing"
+              : isAr
+                ? "الناس بتعمل إيه في موقعك، وبيقفوا فين قبل ما يطلبوا"
+                : "Database-backed metrics — Realized revenue includes delivered orders only"}
           </p>
         </div>
 
-        <div className="analytics-controls flex flex-wrap items-center gap-2">
-          <div className="analytics-periods inline-flex rounded-xl border border-[#D9C08B] bg-[#FFFDF7] p-1">
+        {view !== "feedback" && (
+        <div className="analytics-controls flex flex-wrap items-center gap-2 rounded-2xl border border-[#D9C08B] bg-[#FFFDF7] p-1.5 shadow-sm">
+          <div className="analytics-periods inline-flex rounded-xl bg-[#FBF1D9] p-0.5">
             {([7, 30, 90] as const).map((d) => (
               <button
                 key={d}
                 type="button"
-                onClick={() => setDays(d)}
+                onClick={() => { setDays(d); setCustomRange(null); setShowRange(false); }}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                  days === d
+                  !customRange && days === d
                     ? "bg-[#1F4D2B] text-[#FBF1D9]"
                     : "text-[#6B1B2A] hover:bg-[#FBF1D9]"
                 }`}
@@ -260,16 +306,36 @@ export default function AnalyticsSection({
                 {isAr ? `آخر ${d} يوم` : `${d}d`}
               </button>
             ))}
+            <button type="button" onClick={() => setShowRange(!showRange)} className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${showRange || customRange ? "bg-[#1F4D2B] text-[#FBF1D9]" : "text-[#6B1B2A] hover:bg-[#FBF1D9]"}`}>{isAr ? "فترة معينة" : "Custom"}</button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setLang((l) => (l === "ar" ? "en" : "ar"))}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#D9C08B] bg-[#FFFDF7] hover:bg-[#FBF1D9] text-xs font-bold text-[#1F4D2B]"
-          >
-            <Globe className="w-3.5 h-3.5" />
-            <span>{isAr ? "EN" : "AR"}</span>
-          </button>
+          {showRange && (
+          <div className="flex flex-wrap items-center gap-1.5 border-r border-[#E6D5AD] pr-2">
+            <label className="flex items-center gap-1 text-xs font-bold text-[#6B1B2A]">
+              {isAr ? "من" : "From"}
+              {dateSelects(fromInput, setFromInput, "from")}
+            </label>
+            <label className="flex items-center gap-1 text-xs font-bold text-[#6B1B2A]">
+              {isAr ? "إلى" : "To"}
+              {dateSelects(toInput, setToInput, "to")}
+            </label>
+            <button
+              type="button"
+              disabled={!fromInput || !toInput}
+              onClick={() => {
+                const [from, to] = fromInput <= toInput ? [fromInput, toInput] : [toInput, fromInput];
+                setFromInput(from);
+                setToInput(to);
+                setCustomRange({ from, to });
+              }}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors disabled:opacity-40 ${
+                customRange ? "bg-[#1F4D2B] text-[#FBF1D9]" : "bg-[#E8A317] text-[#3A2A08] hover:bg-[#d1940f]"
+              }`}
+            >
+              {isAr ? "عرض الفترة" : "Show period"}
+            </button>
+          </div>
+          )}
 
           <button
             type="button"
@@ -281,6 +347,7 @@ export default function AnalyticsSection({
             <span>{isAr ? "تحديث" : "Refresh"}</span>
           </button>
         </div>
+        )}
       </div>
 
       {error && (
@@ -303,14 +370,16 @@ export default function AnalyticsSection({
       ) : (
         summary && (
           <>
+            {view === "analytics" && (
+              <>
             {/* 1. Overview & COD Revenue Rules KPIs */}
-            <div className="analytics-kpi-grid grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="admin-card p-4 sm:p-5">
+            <div className="analytics-kpi-grid grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+              <div className="admin-card p-3.5 sm:p-5">
                 <div className="flex items-center justify-between text-xs font-bold text-[#6B1B2A]">
-                  <span>{isAr ? "الزوار (جلسات)" : "Visitors (Sessions)"}</span>
+                  <span>{isAr ? "زيارات الموقع" : "Visitors (Sessions)"}</span>
                   <Users className="w-4 h-4 text-[#1F4D2B]" />
                 </div>
-                <p className="text-2xl sm:text-3xl font-bold text-[#1F4D2B] mt-2 tabular-nums">
+                <p className="text-[22px] sm:text-3xl font-bold whitespace-nowrap text-[#1F4D2B] mt-2 tabular-nums">
                   {summary.totalVisitors.toLocaleString("en-US")}
                 </p>
                 <p className="text-xs font-semibold text-[#6B1B2A] mt-1.5">
@@ -320,12 +389,12 @@ export default function AnalyticsSection({
                 </p>
               </div>
 
-              <div className="admin-card p-4 sm:p-5">
+              <div className="admin-card p-3.5 sm:p-5">
                 <div className="flex items-center justify-between text-xs font-bold text-[#6B1B2A]">
-                  <span>{isAr ? "مشاهدات المنتجات" : "Product Views"}</span>
+                  <span>{isAr ? "منتجات اتشافت" : "Product Views"}</span>
                   <Eye className="w-4 h-4 text-[#E8A317]" />
                 </div>
-                <p className="text-2xl sm:text-3xl font-bold text-[#1F4D2B] mt-2 tabular-nums">
+                <p className="text-[22px] sm:text-3xl font-bold whitespace-nowrap text-[#1F4D2B] mt-2 tabular-nums">
                   {summary.totalProductViews.toLocaleString("en-US")}
                 </p>
                 <p className="text-xs font-semibold text-[#6B1B2A] mt-1.5">
@@ -335,58 +404,58 @@ export default function AnalyticsSection({
                 </p>
               </div>
 
-              <div className="admin-card p-4 sm:p-5 border-[#1F4D2B]/30 bg-[#EEF5F0]/55">
+              <div className="admin-card p-3.5 sm:p-5 border-[#1F4D2B]/30 bg-[#EEF5F0]/55">
                 <div className="flex items-center justify-between text-xs font-bold text-[#1F4D2B]">
-                  <span>{isAr ? "الإيراد المحقَّق (المُسلَّم فقط)" : "Realized Revenue (Delivered)"}</span>
+                  <span>{isAr ? "فلوس اتحصّلت" : "Realized Revenue (Delivered)"}</span>
                   <CheckCircle2 className="w-4 h-4 text-[#1F4D2B]" />
                 </div>
-                <p className="text-2xl sm:text-3xl font-bold text-[#1F4D2B] mt-2 tabular-nums">
+                <p className="text-[22px] sm:text-3xl font-bold whitespace-nowrap text-[#1F4D2B] mt-2 tabular-nums">
                   {summary.realizedRevenueEgp.toLocaleString("en-US")}{" "}
                   <span className="text-sm font-bold">{isAr ? "ج.م" : "EGP"}</span>
                 </p>
                 <p className="text-xs font-semibold text-[#1F4D2B] mt-1.5">
                   {isAr
-                    ? `من ${summary.deliveredOrders} طلب مُسلَّم`
+                    ? `من ${summary.deliveredOrders} طلب اتسلّم`
                     : `From ${summary.deliveredOrders} delivered orders`}
                 </p>
               </div>
 
-              <div className="admin-card p-4 sm:p-5">
+              <div className="admin-card p-3.5 sm:p-5">
                 <div className="flex items-center justify-between text-xs font-bold text-[#6B1B2A]">
-                  <span>{isAr ? "قيمة قيد التنفيذ (COD)" : "Pending COD Pipeline"}</span>
+                  <span>{isAr ? "فلوس لسه هتتحصّل" : "Pending COD Pipeline"}</span>
                   <Truck className="w-4 h-4 text-[#B87A14]" />
                 </div>
-                <p className="text-2xl sm:text-3xl font-bold text-[#6B1B2A] mt-2 tabular-nums">
+                <p className="text-[22px] sm:text-3xl font-bold whitespace-nowrap text-[#6B1B2A] mt-2 tabular-nums">
                   {summary.pipelineValueEgp.toLocaleString("en-US")}{" "}
                   <span className="text-sm font-bold">{isAr ? "ج.م" : "EGP"}</span>
                 </p>
                 <p className="text-xs font-semibold text-[#6B1B2A] mt-1.5">
                   {isAr
-                    ? `${summary.submittedOrders} مُرسَل • ${summary.confirmedOrders} مؤكد`
+                    ? `${summary.submittedOrders} طلب اتبعت • ${summary.confirmedOrders} اتأكد`
                     : `${summary.submittedOrders} submitted • ${summary.confirmedOrders} confirmed`}
                 </p>
               </div>
             </div>
 
             {/* COD Operational Rates Strip */}
-            <div className="analytics-kpi-grid grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="admin-card p-4">
+            <div className="analytics-kpi-grid grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+              <div className="admin-card p-3.5 sm:p-4">
                 <p className="text-xs font-bold text-[#6B1B2A]">
-                  {isAr ? "معدل نجاح التسليم" : "Delivery Success Rate"}
+                  {isAr ? "نسبة التسليم الناجح" : "Delivery Success Rate"}
                 </p>
                 <p className="text-xl font-bold text-[#1F4D2B] mt-1 tabular-nums">
                   {summary.deliverySuccessRate}%
                 </p>
                 <p className="text-[11px] font-medium text-[#6B1B2A] mt-1">
                   {isAr
-                    ? `المُسلَّم (${summary.deliveredOrders}) ÷ المكتمل (${summary.completedOutcomes})`
+                    ? `${summary.deliveredOrders} اتسلّم من ${summary.completedOutcomes} طلب خلص`
                     : `Delivered (${summary.deliveredOrders}) / Completed (${summary.completedOutcomes})`}
                 </p>
               </div>
 
-              <div className="admin-card p-4">
+              <div className="admin-card p-3.5 sm:p-4">
                 <p className="text-xs font-bold text-[#6B1B2A]">
-                  {isAr ? "نسبة الإلغاء والمرتجع" : "Cancellation & Return Rate"}
+                  {isAr ? "ملغي ومرتجع" : "Cancellation & Return Rate"}
                 </p>
                 <p className="text-xl font-bold text-[#6B1B2A] mt-1 tabular-nums">
                   {summary.cancellationRate}% / {summary.returnRate}%
@@ -398,23 +467,23 @@ export default function AnalyticsSection({
                 </p>
               </div>
 
-              <div className="admin-card p-4">
+              <div className="admin-card p-3.5 sm:p-4">
                 <p className="text-xs font-bold text-[#6B1B2A]">
-                  {isAr ? "معدل التحويل (طلب / زيارة)" : "Session-to-Order Rate"}
+                  {isAr ? "نسبة الشراء من الزوار" : "Session-to-Order Rate"}
                 </p>
                 <p className="text-xl font-bold text-[#1F4D2B] mt-1 tabular-nums">
                   {summary.conversionRate}%
                 </p>
                 <p className="text-[11px] font-medium text-[#6B1B2A] mt-1">
                   {isAr
-                    ? `التسليم من الزوار: ${summary.deliveredConversionRate}%`
+                    ? `${summary.submittedOrders} طلب من ${summary.totalVisitors} زيارة`
                     : `Delivered / Visitors: ${summary.deliveredConversionRate}%`}
                 </p>
               </div>
 
-              <div className="admin-card p-4">
+              <div className="admin-card p-3.5 sm:p-4">
                 <p className="text-xs font-bold text-[#6B1B2A]">
-                  {isAr ? "متوسط الطلب المُسلَّم" : "Avg. Delivered Order"}
+                  {isAr ? "متوسط قيمة الطلب" : "Avg. Delivered Order"}
                 </p>
                 <p className="text-xl font-bold text-[#1F4D2B] mt-1 tabular-nums">
                   {summary.avgDeliveredOrderEgp.toLocaleString("en-US")}{" "}
@@ -429,18 +498,18 @@ export default function AnalyticsSection({
             </div>
 
             {/* 2. Conversion Funnel & Traffic Trends */}
-            <div className="grid lg:grid-cols-12 gap-5">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
               {/* COD Funnel */}
-              <div className="lg:col-span-6 admin-card p-5 sm:p-6">
+              <div className="lg:col-span-6 admin-card p-4 sm:p-6 w-full min-w-0">
                 <div className="flex items-center justify-between mb-4">
                   <div>
-                    <h2 className="text-lg font-bold text-[#1F4D2B] flex items-center gap-2">
+                    <h2 className="text-lg flex font-bold text-[#1F4D2B] items-center gap-2">
                       <Filter className="w-4 h-4 text-[#E8A317]" />
-                      <span>{isAr ? "قمع التحويل (COD Funnel)" : "COD Conversion Funnel"}</span>
+                      <span>{isAr ? "رحلة العميل من الزيارة للتسليم" : "COD Conversion Funnel"}</span>
                     </h2>
                     <p className="text-xs font-semibold text-[#6B1B2A] mt-0.5">
                       {isAr
-                        ? "يميز بين الطلبات المُرسلة والمؤكدة والمُسلَّمة فعلياً"
+                        ? "كل خطوة عددها كام، عشان تعرف الناس بتقف فين"
                         : "Distinguishes submitted vs. confirmed vs. delivered orders"}
                     </p>
                   </div>
@@ -464,7 +533,7 @@ export default function AnalyticsSection({
                         <div key={step.key} className="space-y-1">
                           <div className="flex items-center justify-between text-xs sm:text-sm font-bold">
                             <span className="text-[#1F4D2B]">
-                              {idx + 1}. {isAr ? step.labelAr : step.labelEn}
+                              {isAr ? ({ visitors: "زاروا الموقع", product_viewers: "شافوا منتج", cart_users: "حطوا في السلة", checkout_starters: "بدأوا الطلب", submitted_orders: "طلبوا فعلًا", confirmed_orders: "طلبهم اتأكد", shipped_orders: "طلبهم اتشحن", delivered_orders: "طلبهم اتسلّم" } as Record<string,string>)[step.key] || step.labelAr : step.labelEn}
                             </span>
                             <span className="text-[#6B1B2A] tabular-nums">
                               {step.count.toLocaleString("en-US")}
@@ -489,7 +558,7 @@ export default function AnalyticsSection({
                     <div className="pt-3 mt-2 border-t border-[#E6D5AD] flex flex-wrap gap-3 text-xs font-bold text-[#6B1B2A]">
                       <span>
                         {isAr
-                          ? `هجر صفحة الدفع: ${funnel?.checkoutAbandoners ?? 0}`
+                          ? `سابوا صفحة الطلب: ${funnel?.checkoutAbandoners ?? 0}`
                           : `Checkout Abandoned: ${funnel?.checkoutAbandoners ?? 0}`}
                       </span>
                       <span>•</span>
@@ -510,16 +579,16 @@ export default function AnalyticsSection({
               </div>
 
               {/* Daily Traffic Chart */}
-              <div className="lg:col-span-6 admin-card p-5 sm:p-6 flex flex-col justify-between">
+              <div className="lg:col-span-6 admin-card p-4 sm:p-6 flex flex-col justify-between w-full min-w-0">
                 <div className="flex items-center justify-between mb-4">
                   <div>
                     <h2 className="text-lg font-bold text-[#1F4D2B] flex items-center gap-2">
                       <TrendingUp className="w-4 h-4 text-[#E8A317]" />
-                      <span>{isAr ? "الزيارات ومشاهدات الصفحات يومياً" : "Daily Visits & Page Views"}</span>
+                      <span>{isAr ? "الزيارات كل يوم" : "Daily Visits & Page Views"}</span>
                     </h2>
                     <p className="text-xs font-semibold text-[#6B1B2A] mt-0.5">
                       {isAr
-                        ? "أخضر داكن = مشاهدات الصفحات • ذهبي = الزوار"
+                        ? "كل عمود يوم، والرقم فوقه عدد الزيارات في اليوم ده"
                         : "Dark Green = Page Views • Gold = Sessions"}
                     </p>
                   </div>
@@ -532,29 +601,23 @@ export default function AnalyticsSection({
                       : "Browse the storefront to start recording real daily traffic."}
                   </p>
                 ) : (
-                  <div className="overflow-x-auto">
-                    <div className="min-w-[420px] grid grid-cols-14 sm:flex items-end gap-1.5 h-44 pt-4">
-                      {traffic.daily.slice(-14).map((day) => {
-                        const pvPct = day.pageViews > 0 ? Math.max(10, Math.round((day.pageViews / maxTrafficViews) * 100)) : 2;
-                        const visPct = day.visits > 0 ? Math.max(8, Math.round((day.visits / maxTrafficViews) * 100)) : 2;
+                  <div className="overflow-hidden">
+                    <div className="w-full flex items-end gap-1 sm:gap-2 h-64 pt-4">
+                      {traffic.daily.slice(-14).map((day, dayIdx) => {
+                        const maxVisits = Math.max(1, ...traffic.daily.slice(-14).map((d) => d.visits));
+                        const visPct = day.visits > 0 ? Math.max(12, Math.round((day.visits / maxVisits) * 100)) : 2;
                         return (
                           <div
                             key={day.date}
-                            className="flex-1 flex flex-col items-center justify-end h-full gap-1"
+                            className={`${dayIdx < 7 ? "hidden sm:flex" : "flex"} flex-1 flex-col items-center justify-end h-full gap-1 min-w-0`}
                             title={`${day.date}: ${day.visits} visits / ${day.pageViews} views`}
                           >
-                            <div className="w-full flex items-end justify-center gap-0.5 h-full">
-                              <div
-                                style={{ height: `${visPct}%` }}
-                                className="w-2.5 bg-[#E8A317] rounded-t"
-                              />
-                              <div
-                                style={{ height: `${pvPct}%` }}
-                                className="w-2.5 bg-[#1F4D2B] rounded-t"
-                              />
+                            <div className="w-full flex flex-col items-center justify-end h-full">
+                              <span className="text-[9px] sm:text-[10px] font-bold text-[#1F4D2B] tabular-nums leading-none pb-0.5">{day.visits > 0 ? day.visits : ""}</span>
+                              <div style={{ height: `calc(${visPct}% - 14px)` }} className="w-5 sm:w-6 min-h-[4px] bg-[#1F4D2B] rounded-t-md" />
                             </div>
-                            <span className="text-[10px] font-bold text-[#6B1B2A] tabular-nums">
-                              {day.dayNumber}
+                            <span className="flex flex-col items-center leading-tight text-[#6B1B2A]">
+                              <span className="block text-[10px] font-bold">{["أحد","اتنين","تلات","أربع","خميس","جمعة","سبت"][new Date(day.date + "T12:00:00").getDay()]}</span>
                             </span>
                           </div>
                         );
@@ -571,7 +634,7 @@ export default function AnalyticsSection({
                         key={dev.deviceType}
                         className="text-xs font-bold px-3 py-1 rounded-full bg-[#FBF1D9] border border-[#D9C08B] text-[#1F4D2B]"
                       >
-                        {dev.deviceType}: {dev.sessions}
+                        {isAr ? ({ desktop: "كمبيوتر", mobile: "تلفون", tablet: "تابلت" } as Record<string,string>)[dev.deviceType] || dev.deviceType : dev.deviceType}: {dev.sessions}
                       </span>
                     ))}
                   </div>
@@ -585,24 +648,33 @@ export default function AnalyticsSection({
                 <div>
                   <h2 className="text-lg font-bold text-[#1F4D2B] flex items-center gap-2">
                     <Package className="w-4 h-4 text-[#E8A317]" />
-                    <span>{isAr ? "أداء المنتجات والتحويل" : "Product Performance & Conversion"}</span>
+                    <span>{isAr ? "المنتجات: اتشافت واتباعت قد إيه" : "Product Performance & Conversion"}</span>
                   </h2>
                   <p className="text-xs font-semibold text-[#6B1B2A] mt-0.5">
                     {isAr
-                      ? "المشاهدات، الإضافة للسلة، الطلبات المُرسلة، والمُسلَّمة فعلياً"
+                      ? "بس المنتجات اللي حصل عليها حركة"
                       : "Views, add-to-cart rate, submitted units, and delivered revenue"}
                   </p>
                 </div>
               </div>
 
-              <div className="overflow-x-auto">
+              <div className="md:hidden divide-y divide-[#E6D5AD]">
+                {products.filter((p) => p.views > 0 || p.addToCarts > 0 || p.deliveredUnits > 0).map((p) => (
+                  <div key={p.productId} className="px-4 py-3">
+                    <p className="font-bold text-[#1F4D2B] text-sm">{isAr ? p.titleAr : p.titleEn}</p>
+                    <p className="text-xs font-semibold text-[#6B1B2A] mt-1 tabular-nums">
+                      اتشاف {p.views} • اتضاف للسلة {p.addToCarts} • اتباع {p.deliveredUnits} • {p.deliveredRevenueEgp.toLocaleString("en-US")} ج.م
+                    </p>
+                  </div>
+                ))}
+              </div>
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead className="bg-[#FBF1D9] text-[#6B1B2A] text-xs">
                     <tr>
                       <th className="py-3 px-4 text-start font-bold">{isAr ? "المنتج" : "Product"}</th>
                       <th className="py-3 px-4 text-start font-bold">{isAr ? "المشاهدات" : "Views"}</th>
                       <th className="py-3 px-4 text-start font-bold">{isAr ? "أضيف للسلة" : "Add to Cart"}</th>
-                      <th className="py-3 px-4 text-start font-bold">{isAr ? "نسبة السلة" : "Cart Rate"}</th>
                       <th className="py-3 px-4 text-start font-bold">{isAr ? "مُرسَل" : "Submitted"}</th>
                       <th className="py-3 px-4 text-start font-bold">{isAr ? "مُسلَّم" : "Delivered"}</th>
                       <th className="py-3 px-4 text-start font-bold">{isAr ? "إيراد مُسلَّم" : "Realized Rev."}</th>
@@ -611,7 +683,7 @@ export default function AnalyticsSection({
                   <tbody className="divide-y divide-[#E6D5AD]">
                     {products.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="py-8 text-center text-sm font-bold text-[#6B1B2A]">
+                        <td colSpan={6} className="py-8 text-center text-sm font-bold text-[#6B1B2A]">
                           {isAr ? "لا توجد بيانات منتجات بعد" : "No product metrics yet"}
                         </td>
                       </tr>
@@ -638,9 +710,6 @@ export default function AnalyticsSection({
                           </td>
                           <td className="py-3 px-4 tabular-nums font-bold">{p.views}</td>
                           <td className="py-3 px-4 tabular-nums font-bold">{p.addToCarts}</td>
-                          <td className="py-3 px-4 tabular-nums font-bold text-[#6B1B2A]">
-                            {p.viewToCartRate}%
-                          </td>
                           <td className="py-3 px-4 tabular-nums">{p.submittedUnits}</td>
                           <td className="py-3 px-4 tabular-nums font-bold text-[#1F4D2B]">
                             {p.deliveredUnits}
@@ -676,8 +745,8 @@ export default function AnalyticsSection({
                         key={pg.path}
                         className="flex items-center justify-between text-xs py-1.5 border-b border-[#E6D5AD]/70 last:border-0"
                       >
-                        <span className="font-bold text-[#1F4D2B] truncate" dir="ltr">
-                          {pg.path}
+                        <span className="font-bold text-[#1F4D2B] truncate">
+                          {isAr ? ({ "/": "الرئيسية", "/cart": "السلة", "/products": "المنتجات", "/checkout": "إتمام الطلب", "/success": "تم الطلب", "/gallery": "المعرض", "/galleria": "المعرض", "/tarinamme": "قصتنا", "/story": "قصتنا", "/track-order": "تتبع طلبك" } as Record<string,string>)[pg.path] || pg.path : pg.path}
                         </span>
                         <span className="font-bold text-[#6B1B2A] tabular-nums shrink-0">
                           {pg.views} ({pg.uniqueVisitors})
@@ -724,7 +793,7 @@ export default function AnalyticsSection({
               <div className="admin-card p-5 space-y-3">
                 <h3 className="font-bold text-base text-[#1F4D2B] flex items-center gap-2">
                   <ShoppingCart className="w-4 h-4 text-[#E8A317]" />
-                  <span>{isAr ? "نقاط هجر صفحة الدفع" : "Checkout Abandonment Points"}</span>
+                  <span>{isAr ? "الناس بتسيب الطلب فين" : "Checkout Abandonment Points"}</span>
                 </h3>
                 {!traffic ||
                 (traffic.abandonedCount === 0 && traffic.validationFailCount === 0) ? (
@@ -736,9 +805,9 @@ export default function AnalyticsSection({
                 ) : (
                   <div className="space-y-2">
                     <div className="flex justify-between text-xs font-bold text-[#6B1B2A] pb-1 border-b border-[#E6D5AD]">
-                      <span>{isAr ? "إجمالي الهجر:" : "Abandoned:"} {traffic.abandonedCount}</span>
+                      <span>{isAr ? "سابوا الطلب:" : "Abandoned:"} {traffic.abandonedCount}</span>
                       <span>
-                        {isAr ? "أخطاء تعبئة:" : "Validation Fails:"}{" "}
+                        {isAr ? "غلطات في البيانات:" : "Validation Fails:"}{" "}
                         {traffic.validationFailCount}
                       </span>
                     </div>
@@ -766,18 +835,22 @@ export default function AnalyticsSection({
               </div>
             </div>
 
+              </>
+            )}
+
             {/* 5. Customer Feedback Section */}
+            {view === "feedback" && (
             <div className="admin-card p-5 sm:p-6 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E6D5AD] pb-4">
                 <div>
-                  <h2 className="text-lg font-bold text-[#1F4D2B] flex items-center gap-2">
+                  <h2 className="hidden sm:flex text-lg font-bold text-[#1F4D2B] items-center gap-2">
                     <MessageSquare className="w-4 h-4 text-[#E8A317]" />
                     <span>{isAr ? "آراء وتقييمات العملاء" : "Customer Feedback"}</span>
                   </h2>
                   <p className="text-xs font-semibold text-[#6B1B2A] mt-0.5">
                     {feedback
                       ? isAr
-                        ? `متوسط التقييم: ${feedback.averageRating} / 5 (${feedback.totalCount} تقييم • ${feedback.pendingCount} بانتظار المراجعة)`
+                        ? `متوسط التقييم ${feedback.averageRating} من 5 • ${feedback.totalCount} تقييم • ${feedback.pendingCount > 0 ? `${feedback.pendingCount} مستني موافقة` : "مفيش حاجة مستنية موافقة"}`
                         : `Average Rating: ${feedback.averageRating} / 5 (${feedback.totalCount} total • ${feedback.pendingCount} pending review)`
                       : ""}
                   </p>
@@ -801,10 +874,10 @@ export default function AnalyticsSection({
                           : "All"
                         : f === "pending"
                           ? isAr
-                            ? "بانتظار الموافقة"
+                            ? "مستنية موافقة"
                             : "Pending Approval"
                           : isAr
-                            ? "موافق عليه (منشور)"
+                            ? "منشورة"
                             : "Approved"}
                     </button>
                   ))}
@@ -812,7 +885,7 @@ export default function AnalyticsSection({
               </div>
 
               {feedback && feedback.byCategory.length > 0 && (
-                <div className="flex flex-wrap gap-2">
+                <div className="hidden sm:flex flex-wrap gap-2">
                   {feedback.byCategory.map((c) => {
                     const catLabel = CATEGORY_LABELS[c.category] || {
                       ar: c.category,
@@ -863,7 +936,8 @@ export default function AnalyticsSection({
                             </span>
                             <span className="text-[11px] font-semibold text-[#6B1B2A]/80">
                               {new Date(item.createdAt).toLocaleString(
-                                isAr ? "ar-EG" : "en-US"
+                                isAr ? "ar-EG-u-nu-latn" : "en-US",
+                                { day: "numeric", month: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }
                               )}
                             </span>
                           </div>
@@ -920,7 +994,7 @@ export default function AnalyticsSection({
                         </div>
                         {profileEditor?.id === item.id && (
                           <div className="rounded-xl border border-[#D9C08B] bg-[#FBF1D9]/60 p-3 grid gap-2">
-                            <p className="text-xs font-bold text-[#1F4D2B]">بيانات العرض في المتجر</p>
+                            <p className="text-xs font-bold text-[#1F4D2B]">الاسم والصورة اللي هيظهروا جنب التقييم في الموقع</p>
                             <input
                               value={profileEditor.displayName}
                               onChange={(e) => setProfileEditor({ ...profileEditor, displayName: e.target.value })}
@@ -933,11 +1007,11 @@ export default function AnalyticsSection({
                                 onChange={(e) => setProfileEditor({ ...profileEditor, profileImage: e.target.value })}
                                 dir="ltr"
                                 placeholder="/uploads/... أو ارفع صورة"
-                                className="flex-1 px-3 py-2 rounded-lg border border-[#E6D5AD] bg-white text-sm text-[#1F4D2B] focus:outline-none focus:border-[#1F4D2B]"
+                                className="hidden sm:block flex-1 px-3 py-2 rounded-lg border border-[#E6D5AD] bg-white text-sm text-[#1F4D2B] focus:outline-none focus:border-[#1F4D2B]"
                               />
                               <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-[#D9C08B] bg-white text-[#1F4D2B] text-xs font-bold cursor-pointer hover:bg-[#E8A317]/20">
                                 <Upload className="w-3.5 h-3.5" />
-                                {uploadingProfileImage ? "جارٍ الرفع..." : "رفع صورة"}
+                                {uploadingProfileImage ? "جارٍ الرفع..." : profileEditor.profileImage ? "تغيير الصورة" : "رفع صورة"}
                                 <input
                                   type="file"
                                   accept={IMAGE_UPLOAD_ACCEPT}
@@ -952,8 +1026,8 @@ export default function AnalyticsSection({
                               </label>
                             </div>
                             <div className="flex items-center justify-end gap-2">
-                              <button type="button" onClick={() => setProfileEditor(null)} className="px-3 py-1.5 text-xs font-bold text-[#6B1B2A]">إلغاء</button>
-                              <button type="button" disabled={updatingFeedbackId === item.id || uploadingProfileImage} onClick={saveFeedbackProfile} className="px-3 py-1.5 rounded-lg bg-[#1F4D2B] text-[#FBF1D9] text-xs font-bold disabled:opacity-50">حفظ بيانات العرض</button>
+                              <button type="button" onClick={() => setProfileEditor(null)} className="flex-1 sm:flex-none px-3 py-2 sm:py-1.5 rounded-lg border border-[#D9C08B] bg-white text-xs font-bold text-[#6B1B2A]">إلغاء</button>
+                              <button type="button" disabled={updatingFeedbackId === item.id || uploadingProfileImage} onClick={saveFeedbackProfile} className="flex-1 sm:flex-none px-3 py-2 sm:py-1.5 rounded-lg bg-[#1F4D2B] text-[#FBF1D9] text-xs font-bold disabled:opacity-50">حفظ</button>
                             </div>
                           </div>
                         )}
@@ -963,6 +1037,7 @@ export default function AnalyticsSection({
                 </div>
               )}
             </div>
+            )}
           </>
         )
       )}

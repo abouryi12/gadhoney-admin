@@ -1728,6 +1728,53 @@ const server = http.createServer(async (req, res) => {
       }, req);
     }
 
+    // Public guest order tracking: order number + the phone used on the order.
+    // Generic not-found response and rate limits prevent enumerating orders.
+    if (pathname === "/api/orders/track" && req.method === "POST") {
+      if (isRateLimited(`order-track:${clientIp}`, 10, 15 * 60 * 1000)) {
+        return sendJson(res, 429, { error: "Too many tracking attempts, please try again shortly" }, req);
+      }
+      const body = requireObjectBody(await parseBody(req, 16 * 1024));
+      const orderNumber = optionalString(body, "orderNumber", 64, { required: true }).trim().toUpperCase();
+      let phone = String(body.whatsapp ?? "").replace(/[^0-9]/g, "");
+      if (/^201\d{9}$/.test(phone)) phone = phone.slice(2);
+      if (!/^GH-\d{2}-[A-Z0-9]{6,32}$/.test(orderNumber) || !isEgyptianMobile(phone)) {
+        return sendJson(res, 404, { error: "Order not found" }, req);
+      }
+      if (isRateLimited(`order-track-phone:${phone}`, 10, 15 * 60 * 1000)) {
+        return sendJson(res, 429, { error: "Too many tracking attempts, please try again shortly" }, req);
+      }
+      const { orders } = readStoreCollections(["orders"]);
+      const order = orders.find(
+        (entry) =>
+          String(entry.orderNumber || "").toUpperCase() === orderNumber &&
+          normalizeEgyptianMobile(entry.whatsapp) === phone
+      );
+      if (!order) {
+        return sendJson(res, 404, { error: "Order not found" }, req);
+      }
+      return sendJson(res, 200, {
+        orderNumber: order.orderNumber,
+        status: normalizeOrderStatus(order.status),
+        statusHistory: (Array.isArray(order.statusHistory) ? order.statusHistory : [])
+          .slice(-20)
+          .map((entry) => ({
+            status: normalizeOrderStatus(entry.newStatus),
+            timestamp: entry.timestamp,
+          })),
+        items: (Array.isArray(order.items) ? order.items : []).map((item) => ({
+          name: String(item.name || "").slice(0, 160),
+          quantity: Number(item.quantity) || 1,
+          priceEgp: Number(item.priceEgp) || 0,
+        })),
+        subtotalEgp: Number(order.subtotalEgp ?? order.totalEgp) || 0,
+        shippingFeeEgp: Number(order.shippingFeeEgp) || 0,
+        totalEgp: Number(order.totalEgp) || 0,
+        governorate: String(order.governorate || ""),
+        createdAt: order.createdAt,
+      }, req);
+    }
+
     if (pathname.startsWith("/api/orders/") && (req.method === "PATCH" || req.method === "PUT")) {
       if (!requireAdminMutation(req, res, clientIp)) return;
       const id = safeDecodePathSegment(pathname.replace("/api/orders/", ""));
@@ -1820,18 +1867,22 @@ const server = http.createServer(async (req, res) => {
     if (pathname === "/api/analytics/summary" && req.method === "GET") {
       if (!requireAdmin(req, res)) return;
       const days = url.searchParams.get("days") || "30";
+      const from = url.searchParams.get("from");
+      const to = url.searchParams.get("to");
       const { orders } = readStoreCollections(["orders"]);
-      return sendJson(res, 200, analyticsDb.getSummary({ days, orders }), req);
+      return sendJson(res, 200, analyticsDb.getSummary({ days, from, to, orders }), req);
     }
 
     if (pathname === "/api/analytics/products" && req.method === "GET") {
       if (!requireAdmin(req, res)) return;
       const days = url.searchParams.get("days") || "30";
+      const from = url.searchParams.get("from");
+      const to = url.searchParams.get("to");
       const { products, orders } = readStoreCollections(["products", "orders"]);
       return sendJson(
         res,
         200,
-        analyticsDb.getProducts({ days, products, orders }),
+        analyticsDb.getProducts({ days, from, to, products, orders }),
         req
       );
     }
@@ -1839,14 +1890,18 @@ const server = http.createServer(async (req, res) => {
     if (pathname === "/api/analytics/funnel" && req.method === "GET") {
       if (!requireAdmin(req, res)) return;
       const days = url.searchParams.get("days") || "30";
+      const from = url.searchParams.get("from");
+      const to = url.searchParams.get("to");
       const { orders } = readStoreCollections(["orders"]);
-      return sendJson(res, 200, analyticsDb.getFunnel({ days, orders }), req);
+      return sendJson(res, 200, analyticsDb.getFunnel({ days, from, to, orders }), req);
     }
 
     if (pathname === "/api/analytics/traffic" && req.method === "GET") {
       if (!requireAdmin(req, res)) return;
       const days = url.searchParams.get("days") || "30";
-      return sendJson(res, 200, analyticsDb.getTraffic({ days }), req);
+      const from = url.searchParams.get("from");
+      const to = url.searchParams.get("to");
+      return sendJson(res, 200, analyticsDb.getTraffic({ days, from, to }), req);
     }
 
     // CUSTOMER FEEDBACK (POST public, GET & PATCH protected)

@@ -1,6 +1,27 @@
 import { useEffect, useState } from "react";
-import { X, MessageCircle, MapPin, Trash2, Clock, UserRound, PackageCheck } from "lucide-react";
+import { X, MapPin, Trash2, Clock, UserRound, PackageCheck, ChevronDown, Check } from "lucide-react";
 import { Order, OrderStatus, ORDER_STATUS_TRANSITIONS } from "../types";
+import { buildOrderWhatsappUrl } from "../orderWhatsapp";
+
+function WhatsAppIcon({ className = "w-5 h-5" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+      <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413Z" />
+    </svg>
+  );
+}
+
+function formatOrderDateTime(iso: string) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const weekday = date.toLocaleDateString("ar-EG-u-nu-latn", { weekday: "long" });
+  const day = `${weekday} ${date.getDate()}/${date.getMonth() + 1}/${date.getFullYear()}`;
+  const time = date.toLocaleTimeString("ar-EG-u-nu-latn", {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  return `${day}، الساعة ${time}`;
+}
 
 interface OrderDetailModalProps {
   order: Order | null;
@@ -18,11 +39,13 @@ export default function OrderDetailModal({
   const [statusNote, setStatusNote] = useState("");
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [selectedStatus, setSelectedStatus] = useState<OrderStatus>("طلب جديد");
+  const [statusMenuOpen, setStatusMenuOpen] = useState(false);
 
   useEffect(() => {
     if (order) {
       setSelectedStatus(order.status);
       setStatusNote("");
+      setStatusMenuOpen(false);
     }
   }, [order?.id, order?.status]);
 
@@ -30,6 +53,7 @@ export default function OrderDetailModal({
 
   const waDigits = order.whatsapp.replace(/\D/g, "");
   const waNumber = waDigits.startsWith("0") ? `2${waDigits}` : waDigits;
+
 
   const statusHistory =
     Array.isArray(order.statusHistory) && order.statusHistory.length > 0
@@ -59,7 +83,7 @@ export default function OrderDetailModal({
               {order.orderNumber}
             </h2>
             <p className="text-xs text-[#6B1B2A]/80 mt-1">
-              {new Date(order.createdAt).toLocaleString("ar-EG")} • {order.paymentMethod}
+              {formatOrderDateTime(order.createdAt)} • {order.paymentMethod}
             </p>
           </div>
           <button
@@ -90,12 +114,12 @@ export default function OrderDetailModal({
               </div>
               <div>
                 <p className="text-xs text-[#6B1B2A]/75 mb-0.5">واتساب</p>
-                <p dir="ltr" className="font-bold text-[#1F4D2B] text-right sm:text-left">{order.whatsapp}</p>
+                <p dir="ltr" className="font-bold text-[#1F4D2B] text-right">{order.whatsapp}</p>
               </div>
               {order.altPhone && (
                 <div>
                   <p className="text-xs text-[#6B1B2A]/75 mb-0.5">هاتف بديل</p>
-                  <p dir="ltr" className="font-semibold text-[#1F4D2B] text-right sm:text-left">{order.altPhone}</p>
+                  <p dir="ltr" className="font-semibold text-[#1F4D2B] text-right">{order.altPhone}</p>
                 </div>
               )}
               <div className="sm:col-span-2 flex items-start gap-2 pt-1 border-t border-[#E6D5AD]/65">
@@ -152,31 +176,58 @@ export default function OrderDetailModal({
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
               <div className="flex-1">
                 <label className="block text-xs font-bold text-[#1F4D2B] mb-1.5">حالة الطلب</label>
-                <select
-                  value={selectedStatus}
-                  disabled={updatingStatus}
-                  onChange={(e) => setSelectedStatus(e.target.value as OrderStatus)}
-                  className="w-full sm:w-auto px-3 py-2.5 rounded-xl border border-[#E6D5AD] bg-white text-sm font-bold text-[#1F4D2B] focus:outline-none focus:border-[#1F4D2B]"
-                >
-                  {[order.status, ...(ORDER_STATUS_TRANSITIONS[order.status] || [])].map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </select>
+                <div className="relative w-full sm:w-44">
+                  <button
+                    type="button"
+                    disabled={updatingStatus}
+                    onClick={() => setStatusMenuOpen((open) => !open)}
+                    className="flex w-full items-center justify-between gap-2 rounded-xl border border-[#E6D5AD] bg-white px-3 py-2.5 text-sm font-bold text-[#1F4D2B] transition-colors hover:border-[#1F4D2B]/50 disabled:opacity-50"
+                  >
+                    <span>{selectedStatus}</span>
+                    <ChevronDown className={`h-4 w-4 text-[#6B1B2A] transition-transform ${statusMenuOpen ? "rotate-180" : ""}`} />
+                  </button>
+                  {statusMenuOpen && (
+                    <>
+                      <button
+                        type="button"
+                        aria-label="إغلاق القائمة"
+                        className="fixed inset-0 z-10 cursor-default"
+                        onClick={() => setStatusMenuOpen(false)}
+                      />
+                      <div className="order-status-options absolute inset-x-0 top-full z-20 mt-1.5 overflow-hidden rounded-xl border border-[#E6D5AD] bg-[#FFFDF7] shadow-xl">
+                        {[order.status, ...(ORDER_STATUS_TRANSITIONS[order.status] || [])].map((s) => (
+                          <button
+                            key={s}
+                            type="button"
+                            onClick={() => {
+                              setSelectedStatus(s as OrderStatus);
+                              setStatusMenuOpen(false);
+                            }}
+                            className={`flex w-full items-center justify-between gap-2 px-3 py-2.5 text-start text-sm font-bold transition-colors ${
+                              s === selectedStatus
+                                ? "bg-[#1F4D2B] text-[#FBF1D9]"
+                                : "text-[#1F4D2B] hover:bg-[#FBF1D9]"
+                            }`}
+                          >
+                            <span>{s}</span>
+                            {s === selectedStatus && <Check className="h-4 w-4" />}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
                 {waNumber && (
                   <a
-                    href={`https://wa.me/${waNumber}?text=${encodeURIComponent(
-                      `مرحباً ${order.fullName}، بخصوص طلبك رقم ${order.orderNumber} من عسل جاد (Gad Honey) بقيمة ${order.totalEgp} ج.م`
-                    )}`}
+                    href={buildOrderWhatsappUrl(order)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#1F4D2B] hover:bg-[#15361E] text-[#FBF1D9] text-xs font-bold"
                   >
-                    <MessageCircle className="w-3.5 h-3.5" />
+                    <WhatsAppIcon className="w-3.5 h-3.5" />
                     <span>واتساب العميل</span>
                   </a>
                 )}
@@ -248,7 +299,7 @@ export default function OrderDetailModal({
                       {h.newStatus}
                     </span>
                     <span className="text-[11px] text-[#6B1B2A]/80 tabular-nums">
-                      {new Date(h.timestamp).toLocaleString("ar-EG")}
+                      {formatOrderDateTime(h.timestamp)}
                     </span>
                   </div>
                   {h.note && <p className="text-[11px] text-[#6B1B2A]">{h.note}</p>}
